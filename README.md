@@ -1,6 +1,6 @@
 # 运动足迹 Outdoor Activities
 
-仅以 Strava 为数据源的个人多运动网站。支持跑步、徒步、越野跑、骑行；本地 SQLite 存储，不需要公网 IP、域名或 Webhook。
+仅以 Garmin Connect Personal API 为数据源的个人多运动网站。支持跑步、徒步、越野跑、骑行；本地 SQLite 存储，不需要公网 IP、域名或 Webhook。
 
 ## 页面
 
@@ -12,14 +12,14 @@
 
 ## 环境和启动
 
-需要 Node.js **22.11 或更新版本**、npm，以及能够主动访问 Strava 和 Mapbox 的网络。Node 22 的内置 SQLite 需要 `--experimental-sqlite`，启动命令已包含该参数。无需安装独立数据库。
+需要 Node.js **22.11 或更新版本**、npm，以及能够主动访问佳明国际区 API 和 Mapbox 的网络。Node 22 的内置 SQLite 需要 `--experimental-sqlite`，启动命令已包含该参数。无需安装独立数据库。
 
 ```sh
 npm ci
 cp .env.example .env
 # 编辑本地 .env，填写自己的凭证
 npm run geo
-npm run sync -- --full --streams=30
+npm run sync -- --full --all --streams=20
 npm run build
 npm start
 ```
@@ -28,22 +28,25 @@ npm start
 
 用户提供的凭证只应放在本地 `.env`。`.env`、整个 `data/` 中的 SQLite、活动导出、刷新后的令牌、备份，以及 `dist/` 都被 Git 忽略。克隆代码不会带上任何人的凭证和运动数据。
 
-### Strava 配置
+### Garmin Personal API 配置
 
-在 [Strava API 设置](https://www.strava.com/settings/api)创建或查看应用，填写：
+在 [Garmin Connect](https://connect.garmin.com/) 账号设置中创建 Personal API Key，只需开启 **Activity 读取**；本项目不读取健康、睡眠等其他数据。
 
 ```dotenv
-STRAVA_CLIENT_ID=your_numeric_client_id
-STRAVA_CLIENT_SECRET=your_client_secret
-STRAVA_REFRESH_TOKEN=your_refresh_token
-STRAVA_REDIRECT_URI=http://localhost:3001/auth/strava/callback
+GARMIN_PERSONAL_API_KEY=your_personal_api_key
+GARMIN_API_BASE_URL=https://personal.connectapi.garmin.com
+GARMIN_REQUEST_INTERVAL_MS=1000
+GARMIN_PAGE_SIZE=50
+GARMIN_PAGES_PER_BATCH=4
+GARMIN_FILES_PER_BATCH=20
+SYNC_ENABLED=true
 ```
 
-API 应用必须为 Active。若返回 `Application:Status:Inactive`，先按 Strava 页面要求恢复应用访问；当前 Strava 官方要求创建应用具备订阅。修改本地代码或反复刷新令牌无法绕过此限制。
+默认使用**国际区** `.com`，必须与 Key 的账号区域一致。只有中国区账号才改为 `https://personal.connectapi.garmin.cn`。API Key 仅由后台读取，前端不会收到 Key 或访问令牌；没有账号密码登录、OAuth 回调或 Webhook。
 
-现有刷新令牌需要具备活动读取权限。需要重新授权时，先启动后台，在**同一电脑**浏览器打开 http://localhost:3001/auth/strava ，完成 `read,activity:read_all` 授权，再执行历史同步。回调由浏览器跳回本机，不需要公网入站访问；不要在另一台手机上打开该 localhost 回调。凭证和 OAuth state 仅由后台处理。
+后台用 API Key 换取有效期约 24 小时的 Bearer token，提前 5 分钟重新获取，并缓存在本地 `data/garmin-token.json`。API Key 自身的有效期由创建时的选择决定；过期后更新 `.env`、重启服务并手动运行一次同步即可恢复。不要提交该文件或令牌缓存。
 
-轮换后的 refresh token 自动保存到 `data/tokens.json`，后续优先使用该文件，不必把新 token 复制回 `.env`。迁移时同时保护和迁移该文件。
+活动概要来自活动列表/详情，GPS、逐点心率、海拔和时间来自原始 ZIP 内的 FIT（兼容 TCX/GPX）。FIT 使用 Garmin 官方 `@garmin/fitsdk` 解析。无 GPS 的活动仍保留概要和可取得的心率，不伪造路线。
 
 ### Mapbox 配置
 
@@ -65,27 +68,35 @@ SITE_PASSWORD=choose_a_strong_password
 
 在手机访问 `http://电脑局域网IP:3001`。需要可信 HTTPS 的环境可自行配置本地反向代理和证书。正式微信与机型兼容性需部署后实机确认；本仓库没有声称完成真机测试。
 
-默认 `ACCESS_MODE=private`，页面可包含本人授权可读的私人活动，**不要将无认证的私人模式直接暴露至互联网**。如果作为公开展示站运行，使用 `ACCESS_MODE=public` 后重新全量同步：仅展示 Strava 明确标为 `everyone` 的活动；未知可见性先排除。授权权限与公开展示资格是两件事。
+默认 `ACCESS_MODE=private`，页面可包含本人授权可读的私人活动，**不要将无认证的私人模式直接暴露至互联网**。如果作为公开展示站运行，使用 `ACCESS_MODE=public` 后重新全量同步：仅展示佳明明确标为 `public`、内部归一化为 `everyone` 的活动；未知可见性先排除。授权权限与公开展示资格是两件事。
 
 ## 历史和日常同步
 
 ```sh
-# 首次全历史概要；先让历史页面可用，不立即补数据流
-npm run sync -- --full --streams=0
+# 首次导入全部历史概要，每批最多 4 页、每页 50 条；不立即下载原始文件
+npm run sync -- --full --all --streams=0
 
-# 全历史校验，顺便补最多 30 条详细数据流
-npm run sync -- --reconcile --streams=30
+# 补齐所有待处理原始运动文件，每批 20 条
+npm run sync -- --files-only --all --streams=20
 
-# 正常最近 7 天扫描；失败或停机缺口超过 7 天会扩窗
-npm run sync -- --streams=30
+# 也可以一次完成概要和文件，仍按上述批次请求
+npm run sync -- --full --all --streams=20
 
-# 指定一条活动
+# 只处理一批，便于分次运行；再次执行从持久化进度继续
+npm run sync -- --full --pages=4 --streams=20
+npm run sync -- --files-only --streams=20
+
+# 最近 7 天扫描；离线缺口超过 7 天时自动扩窗
+npm run sync -- --streams=20
+
+# 全历史核对，只为新增/变化活动补文件
+npm run sync -- --reconcile --all --streams=20
+
+# 指定一条活动；--force 会重新下载该活动原始文件
 npm run sync -- --id=YOUR_ACTIVITY_ID
-
-# 强制重新读取该活动已经保存的详细流
 npm run sync -- --id=YOUR_ACTIVITY_ID --force
 
-# 指定北京时间日期范围，结束日期不包含在本轮范围内
+# 日期按北京时间解释；佳明列表的 startDate/endDate 都包含当天
 npm run sync -- --from=2025-01-01 --to=2025-02-01
 
 # 更新边界文件后重建地理归属和缩略图
@@ -95,29 +106,44 @@ npm run sync -- --rebuild
 npm run backup
 ```
 
-同步会生成本地 `data/activities-export.json`，包含已导入可展示活动概要，不含 OAuth 凭证；完整逐点数据在 SQLite 的 streams 表中。文件不进入 public 目录，也不提交 Git。
+每条概要按佳明活动 ID 唯一保存，**存在则更新，不直接忽略**。完整轨迹复用本地缓存；活动里程、时间、起终点等轨迹相关字段变化时，重新排队读取详情和原始文件。手动 `--force` 可修复摘要未变化的历史轨迹编辑。
+
+本地数据文件均不提交 Git：
+
+| 路径 | 内容 |
+| --- | --- |
+| `data/garmin.sqlite` | 佳明概要、源 JSON、逐点数据、队列、分页进度、同步状态 |
+| `data/garmin-token.json` | 带 Key/区域指纹的令牌缓存 |
+| `data/activity-files/` | 原始运动 ZIP；中断后避免重复下载 |
+| `data/garmin-details/` | 活动详情缓存 |
+| `data/activities-export.json` | CLI 每批生成的本地概要导出，不含凭证 |
+| `data/backups/` | 一致性数据库备份 |
+
+新建独立的 `garmin.sqlite`，避免与旧数据源的活动 ID 混用；原有本地数据库不会自动删除。备份或迁移时保护 `.env`、令牌和整个 `data/`。原始文件缓存用于重解析，不应公开发布。
 
 启动 `npm start` 后：
 
-1. 每天 **Asia/Shanghai 00:00** 主动扫描最近 7 天；30 秒调度分辨率。默认不注册任何 Strava Webhook。
-2. 每个源活动 ID 只有一条记录。新增则插入；相同则只更新检查时间；内容变化则更新、刷新数据版本及缓存。缺失字段不会清空已有详情。
-3. 新活动和缺失轨迹进入 SQLite 持久化队列。完整流通常复用，不每天重新下载全部历史 GPS。
-4. 失败保留分页检查点和任务，网络错误退避，额度不足等待下一窗口；重启后继续。程序同一账号只允许一个同步任务，崩溃锁 3 分钟后过期。
-5. 启动或唤醒后检查错过的日期；离线超过 7 天时从上次成功位置扩大扫描。机器关机或睡眠期间无法准点执行。
-6. 每月首次运行额外核对全历史活动列表，用来发现补传的旧活动、窗口外修改和删除候选。不重新下载所有完整数据流。
-7. 完整扫描中缺少某条本地活动时会再查询该 ID；单次超时或列表失败不会删除历史。确认不可读后撤下展示。
-8. 每天成功调度后生成一致性备份，保留最近 7 份日备和 4 份周备；手动备份不自动清理。令牌文件和环境配置仍需另行安全备份。
+1. 每天 **Asia/Shanghai 00:00** 主动扫描最近 7 天，调度每 30 秒检查；启动或唤醒后补当天漏跑的任务。主机睡眠/关机期间无法执行。
+2. 每页完成后保存分页位置，批次完成后释放锁；进程退出、断网后可恢复。全量未完成前持续处理历史分页。
+3. 新活动、缺失轨迹进入 SQLite 持久化队列，后台每轮最多补 20 条。已完成文件不会每天重复下载。
+4. 请求默认至少相隔 1 秒，批次之间 CLI 暂停 2 秒。**这是本项目的保守限速，不代表佳明承诺的固定额度。** 429 优先遵循 `Retry-After`，否则等待 60 秒；临时错误按 1/5/30 分钟退避。
+5. `--all` 自动继续正常分页和文件批次；若当前批次无进展或遇到额度冷却则保存进度退出，服务运行时会继续尝试，也可稍后重跑同一命令。
+6. 同一数据库仅允许一个同步任务；崩溃锁 3 分钟后过期。不要同时启动 CLI 和后台同步，可用 `SYNC_ENABLED=false` 暂停后台任务。
+7. 离线超过 7 天时，从上次成功位置扩大扫描；每月第一次额外核对全部历史，发现窗口外补传、修改和删除候选。
+8. 完整列表中缺少本地活动时，单独查询该 ID；确认 404 后撤下展示，列表超时或失败不会删除历史。
+9. 原始文件 404/格式不支持时保留活动概要，并记录无轨迹状态；损坏文件或临时解析失败保留重试队列。非四种运动保留原始概要但不计入页面统计，异常源记录单独留档。
+10. 成功的每日调度生成一致性备份，保留最近 7 份日备和 4 份周备；手动备份不自动清理。API Key 失效时暂停自动重试，更新 Key、重启并手动同步后恢复。
 
-Strava 的 `after/before` 根据**活动发生时间**过滤。例如今天上传三个月前的活动，日常 7 天窗口发现不了，需要月度校验或指定 ID/日期修复。不是按上传时间或最后修改时间查询。
+佳明 `startDate/endDate` 按**活动发生的本地日期**筛选，不是上传时间或最后修改时间。今天补传三个月前的活动，需要月度核对或指定 ID/日期导入。日期参数的结束日包含当天，不适合按精确秒裁切活动。
 
-调度依赖后台进程持续运行。也可以只用操作系统计划任务启动同步命令，但不要同时启用两套独立计划；应用的 SQLite 互斥锁仍会阻止重叠。后台另会每 30 秒尝试补齐最多 15 条到期任务，达到读取额度保留余量后暂停，后续窗口继续。API 应用被禁用或账号撤权后需先人工处理，再运行一次 CLI 同步恢复。
+调度依赖后台进程持续运行。如果改用操作系统计划任务执行 CLI，请设置 `SYNC_ENABLED=false`，避免两套计划争用。API Key 只用于本人授权数据的读取，不提供多账号管理或其他数据源入口。
 
 ## 数据口径和实现
 
 - 前端：React、TypeScript、Vite，主题变量与响应式原生 CSS；无需额外组件库。Recharts、Mapbox、地图 CSS 和图像导出按需加载。
 - 后台：Node.js、Express、内置 SQLite。概要/源记录与详细流分离，WAL、唯一键、索引、事务、持久化任务、运行锁。
 - 缓存以数据版本、页面和筛选为键；数据修改时失效。首屏不携带全历史逐点 GPS 或心率数组。
-- 里程为米累加后转公里；时长为 moving_time。配速为有效总移动秒/对应总公里，不平均活动配速。心率按原项目采用有效活动平均心率的算术平均；最快配速是最快单次活动平均配速。
+- 里程为米累加后转公里；时长为佳明 movingDuration。配速为有效总移动秒/对应总公里，不平均活动配速。心率按原项目采用有效活动平均心率的算术平均；最快配速是最快单次活动平均配速。
 - 日期依据活动本地开始日期，跨午夜归开始日期，周为 ISO 周与 ISO 周年。缺失心率/爬升显示 `—`，不伪造为 0。
 - 国家和中国省级地区按活动起点离线点落区识别；无 GPS 或边界数据不完整时归属未知。Natural Earth 110m 边界为概览精度，小岛和边界附近可能未知；可替换更精细的合法边界后重建。
 - 路线墙按运动类型、起终点各轴 0.005° 邻近阈值和 2km 距离桶近似聚合；不宣称路线完全一致。服务端空间分桶避免每次手机访问做全量两两比较。缩略图使用 Mercator 比例，不横向拉伸。
@@ -137,10 +163,10 @@ docker compose exec app npm run sync -- --full
 
 ## 项目说明
 
-本实现以已确认的 [V1.2 需求文档](docs/requirements-v1.2.docx) 为功能基线。样式参考 [running_page](https://github.com/yihong0618/running_page)，主体独立实现，使用新代码替换仓库原有项目。
+本实现以已确认的 [V1.2 需求文档](docs/requirements-v1.2.docx) 为页面功能基线；本次仅替换为佳明数据源，需求文档未改动。样式参考 [running_page](https://github.com/yihong0618/running_page)，主体独立实现，使用新代码替换仓库原有项目。
 
 按本次交付要求不编写或运行测试；`npm run build` 只做 TypeScript 编译和生产打包。性能门槛和真机兼容性仍属于待验收目标，不把构建成功等同于功能验收通过。
 
 ## English quick start
 
-Node.js 22.11+, `npm ci`, copy `.env.example` to `.env`, configure your own Strava application and Mapbox public token, then run `npm run geo`, `npm run sync -- --full`, `npm run build`, `npm start`. Open http://localhost:3001. All credentials, SQLite files, tokens and personal exports remain local and are ignored by Git. No public webhook endpoint is required. Strava must grant an active application access before real history can be imported.
+Node.js 22.11+, `npm ci`, copy `.env.example` to `.env`, configure your Garmin Personal API key (international region by default) and Mapbox public token, then run `npm run geo`, `npm run sync -- --full --all`, `npm run build`, `npm start`. Open http://localhost:3001. All credentials, SQLite files, tokens and personal exports remain local and are ignored by Git. No public webhook endpoint is required. Only Activity resources are read. Original FIT/TCX/GPX files supply GPS and detailed heart-rate samples. Expired API keys must be renewed in Garmin Connect.

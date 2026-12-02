@@ -1,13 +1,12 @@
 import express from 'express';
 import compression from 'compression';
-import { randomBytes,timingSafeEqual,createHash } from 'node:crypto';
+import { timingSafeEqual,createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { config,root,safeError } from './config.mjs';
 import { db,getMeta,readActivities } from './db.mjs';
 import { stats,days,filterActivities,groupTracks,summaries } from './domain.mjs';
 import { geoData } from './geometry.mjs';
-import { exchange } from './strava.mjs';
 import { tick,shanghaiParts } from './sync.mjs';
 
 const app=express();app.disable('x-powered-by');app.use(compression());
@@ -38,13 +37,13 @@ function query(req){
 const clean=a=>{const {coords,preview,first,last,athleteId,...rest}=a;return rest;};
 const send=(res,data)=>res.json({...data,version:cachedVersion});
 function cached(key,fn){if(!cache.has(key)){if(cache.size>100)cache.clear();cache.set(key,fn());}return cache.get(key);}
-app.get('/api/config',(_req,res)=>res.json({name:config.name,mapboxToken:config.mapbox,accessMode:config.public?'public':'private'}));
+app.get('/api/config',(_req,res)=>res.json({name:config.name,mapboxToken:config.mapbox,accessMode:config.public?'public':'private',provider:'garmin'}));
 app.get('/api/status',(_req,res)=>{
   const p=shanghaiParts(),next=new Date(p.date+'T00:00:00+08:00');next.setTime(next.getTime()+86400000);
-  res.json({lastSuccess:getMeta('lastSuccess'),lastFull:getMeta('lastFull'),lastAttempt:getMeta('lastAttempt'),nextRun:next.toISOString(),error:getMeta('lastError'),authRequired:getMeta('authRequired',false),appInactive:getMeta('appInactive',false),
-    count:db.prepare('SELECT COUNT(*) n FROM activities').get().n,pending:db.prepare('SELECT COUNT(*) n FROM jobs').get().n,
+  res.json({lastSuccess:getMeta('lastSuccess'),lastFull:getMeta('lastFull'),lastAttempt:getMeta('lastAttempt'),nextRun:next.toISOString(),provider:'garmin',summaryComplete:getMeta('initialComplete',false),error:getMeta('lastError')||getMeta('lastFileError'),authRequired:getMeta('authRequired',false),
+    count:db.prepare('SELECT COUNT(*) n FROM activities').get().n,excluded:db.prepare('SELECT COUNT(*) n FROM activities WHERE sport IS NULL').get().n,issues:db.prepare('SELECT COUNT(*) n FROM import_issues').get().n,pending:db.prepare('SELECT COUNT(*) n FROM jobs').get().n,
     complete:db.prepare("SELECT COUNT(*) n FROM streams WHERE status='complete'").get().n,
-    missing:db.prepare("SELECT COUNT(*) n FROM streams WHERE status='missing'").get().n,
+    missing:db.prepare("SELECT COUNT(*) n FROM streams WHERE status!='complete'").get().n,
     latestRun:db.prepare('SELECT status,scan_start,scan_end,page,checked,inserted,updated FROM runs ORDER BY started_at DESC LIMIT 1').get()||null,
     version:getMeta('version',0)});
 });
@@ -106,23 +105,6 @@ app.get('/api/export/tracks',(req,res)=>{
   res.set('Content-Type','image/svg+xml');res.set('Content-Disposition','attachment; filename="outdoor-tracks.svg"');
   res.send(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${dark?'#171717':'#ffffff'}"/><text x="24" y="36" fill="${dark?'#ededed':'#1f2328'}" font-size="20">Outdoor Activities · ${esc(q.sport||'all')} · ${esc(q.year||'all')} · ${groups.length} groups</text>${lines}</svg>`);
 });
-const oauthStates=new Map();
-const loopback=req=>['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
-app.get('/auth/strava',(req,res)=>{
-  if(!loopback(req))return res.status(403).send('Open authorization on the server computer via localhost');
-  if(!config.client)return res.status(503).send('Set STRAVA_CLIENT_ID in .env');
-  const state=randomBytes(24).toString('hex');oauthStates.set(state,Date.now()+600000);
-  for(const [key,expires] of oauthStates)if(expires<Date.now())oauthStates.delete(key);
-  const params=new URLSearchParams({client_id:config.client,redirect_uri:config.redirect,response_type:'code',approval_prompt:'force',scope:'read,activity:read_all',state});
-  res.redirect('https://www.strava.com/oauth/authorize?'+params);
-});
-app.get('/auth/strava/callback',async(req,res)=>{
-  if(!loopback(req))return res.sendStatus(403);
-  const state=String(req.query.state||''),expires=oauthStates.get(state);oauthStates.delete(state);
-  if(!expires||expires<Date.now()||typeof req.query.code!=='string')return res.status(400).send('Invalid or expired authorization state');
-  try{await exchange(req.query.code);res.send('授权成功。现在可以关闭此页，执行 npm run sync -- --full。Authorization complete.');}
-  catch(error){res.status(400).send(safeError(error));}
-});
 app.use('/api',(_req,res)=>res.status(404).json({error:'Not found'}));
 const dist=join(root,'dist');
 if(existsSync(dist)){
@@ -133,5 +115,5 @@ app.use((error,_req,res,_next)=>{console.error(safeError(error));res.status(400)
 app.listen(config.port,config.host,error=>{
   if(error){console.error('Unable to start server: '+safeError(error));process.exitCode=1;return;}
   console.log(`Outdoor Activities: http://${config.host}:${config.port}`);
-  if(config.client && config.secret){void tick();setInterval(()=>void tick(),30000).unref();}
+  if(config.garminKey && config.scheduleEnabled){void tick();setInterval(()=>void tick(),30000).unref();}
 });

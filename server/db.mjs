@@ -4,8 +4,9 @@ import { chmodSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { config,dataDir } from './config.mjs';
 
-export const db = new DatabaseSync(join(dataDir, 'activities.sqlite'));
-chmodSync(join(dataDir, 'activities.sqlite'), 0o600);
+// A separate file prevents Garmin IDs and old Strava IDs from being mixed.
+export const db = new DatabaseSync(join(dataDir, 'garmin.sqlite'));
+chmodSync(join(dataDir, 'garmin.sqlite'), 0o600);
 db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS activities(

@@ -1,25 +1,49 @@
 import { createHash } from 'node:crypto';
-import { decodePolyline, simplify, thumbnail, locate } from './geometry.mjs';
+import { simplify, thumbnail, locate, wgs84 } from './geometry.mjs';
 
-export const sports = { Run:'run', Hike:'hike', TrailRun:'trail', Ride:'ride', MountainBikeRide:'ride', GravelRide:'ride', EBikeRide:'ride', VirtualRide:'ride', Walk:'hike' };
-export function normalize(source, previous = {}) {
-  const coords = decodePolyline(source.map?.summary_polyline || source.map?.polyline || '');
-  const start = source.start_latlng?.length === 2 ? [source.start_latlng[1], source.start_latlng[0]] : coords[0];
+export function mapSport(key,parent){
+  if(key==='trail_running')return 'trail';
+  if(key==='hiking')return 'hike';
+  if(['walking','casual_walking','speed_walking'].includes(key))return 'hike';
+  if(key==='running'||key?.endsWith('_running'))return 'run';
+  if(key==='cycling'||key?.endsWith('_cycling')||['mountain_biking','downhill_biking','bmx','cyclocross','e_bike_fitness','e_bike_mountain'].includes(key))return 'ride';
+  if(parent==='cycling')return 'ride';
+  if(parent==='running')return 'run';
+  if(parent==='hiking'||parent==='walking')return 'hike';
+  return null;
+}
+export function normalize(source, previous = {}, route = null) {
+  const list=source.list||{},detail=source.detail||{},summary=detail.summaryDTO||{};
+  const value=key=>Object.hasOwn(list,key)?list[key]:summary[key];
+  const metadata=detail.metadataDTO||{};
+  const coords=route?.coordinates||previous.coords||[];
+  const latitude=value('startLatitude'),longitude=value('startLongitude');
+  const apiStart=Number.isFinite(latitude)&&Number.isFinite(longitude)&&!(latitude===0&&longitude===0)?[longitude,latitude]:null;
+  const start=coords[0]|| (apiStart?(metadata.gcj02?wgs84(apiStart):apiStart):null);
   const geo = locate(start);
   const finite = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
-  const date = source.start_date_local?.slice(0,10);
-  if (!source.id || !/^\d{4}-\d{2}-\d{2}$/.test(date || '') || finite(source.distance) === null) throw new Error('Invalid activity identity/date/distance');
+  const localStart=String(value('startTimeLocal')||'').replace(' ','T'),date=localStart.slice(0,10);
+  const id=list.activityId||detail.activityId;
+  if(!id||!/^\d+$/.test(String(id))||!/^\d{4}-\d{2}-\d{2}$/.test(date)||finite(value('distance'))===null)throw new Error('Invalid Garmin activity identity/date/distance');
+  const type=list.activityType?.typeKey||detail.activityTypeDTO?.typeKey||'';
+  const privacy=list.privacy||detail.accessControlRuleDTO||{};
+  const visibility=privacy.typeKey==='public'||privacy.typeId===1?'everyone':privacy.typeKey==='private'||privacy.typeId===2?'only_me':'unknown';
+  const utc=String(value('startTimeGMT')||'').replace(' ','T');
   const body = {
-    id: String(source.id_str || source.id), athleteId: String(source.athlete?.id || previous.athleteId || ''),
-    name: String(source.name || ''), sport: sports[source.sport_type || source.type] || null,
-    sourceType: source.sport_type || source.type, date, start: source.start_date, localStart: source.start_date_local,
-    year: Number(date.slice(0,4)), distance: finite(source.distance), moving: finite(source.moving_time), elapsed: finite(source.elapsed_time),
-    elevation: finite(source.total_elevation_gain), hr: source.has_heartrate && finite(source.average_heartrate) > 0 ? source.average_heartrate : null,
-    visibility: source.visibility || (source.private === true ? 'only_me' : previous.visibility || 'unknown'),
+    id:String(id),provider:'garmin',athleteId:String(list.ownerId||detail.userProfileId||previous.athleteId||''),
+    name:String(list.activityName??detail.activityName??''),sport:mapSport(type,source.typeParent),sourceType:type,
+    date,localStart,start:utc?(utc.endsWith('Z')?utc:utc+'Z'):null,year:Number(date.slice(0,4)),
+    distance:finite(value('distance')),moving:finite(value('movingDuration')),timer:finite(value('duration')),elapsed:finite(value('elapsedDuration')),
+    elevation:finite(value('elevationGain')),hr:finite(value('averageHR'))>0?value('averageHR'):null,visibility,
+    trimmed:metadata.trimmed===true,gcj02:metadata.gcj02===true,routeWarning:route?.warning||previous.routeWarning||null,
     ...geo, coords: simplify(coords, 100), preview: thumbnail(coords),
     first: coords[0] || null, last: coords.at(-1) || null,
   };
   return body;
+}
+export function routeRevision(source){
+  const list=source.list||{};
+  return hash(['distance','duration','elapsedDuration','movingDuration','elevationGain','startTimeGMT','endTimeGMT','startLatitude','startLongitude','endLatitude','endLongitude','activityType'].map(k=>list[k]));
 }
 export function hash(value) { return createHash('sha256').update(JSON.stringify(value)).digest('hex'); }
 export function isoWeek(date) {

@@ -22,7 +22,7 @@ export interface Dashboard {
 export interface Track {activity:Activity & {preview:string};count:number}
 export interface SummaryCard extends Stats {key:string;bars:{label:string;value:number}[]}
 export interface SyncStatus {
-  lastSuccess:string|null;lastAttempt:string|null;nextRun:string;error:string|null;authRequired:boolean;appInactive:boolean;
+  lastSuccess:string|null;lastAttempt:string|null;nextRun:string;error:string|null;authRequired:boolean;provider:string;summaryComplete:boolean;excluded:number;issues:number;
   count:number;pending:number;complete:number;missing:number;version:number;
   latestRun:{status:string;checked:number;page:number}|null;
 }
