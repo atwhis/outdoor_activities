@@ -53,7 +53,7 @@ export default function RouteMap({lang,theme,token,params,selected,onSelect,onCl
     const controller=new AbortController();setDetail(null);setDetailError(false);
     fetch(apiUrl(`activities/${selected}`),{signal:controller.signal}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(value=>{setDetail(value);if(value.coordinates?.length>1)fit(value.coordinates);}).catch(e=>{if(e.name!=='AbortError')setDetailError(true);});
     return()=>controller.abort();
-  },[selected]);
+  },[selected,params.v]);
   useEffect(()=>{
     if(!visibility.visible||!token||!container.current)return;
     let cancelled=false;const timer=setTimeout(()=>setFailed(true),10000);
@@ -75,7 +75,7 @@ export default function RouteMap({lang,theme,token,params,selected,onSelect,onCl
   },[visibility.visible,token,attempt]);
   useEffect(()=>{const m=map.current;if(m)m.setStyle(`mapbox://styles/mapbox/${theme==='dark'?'dark':'light'}-v11`);},[theme]);
   useEffect(()=>{paint();},[routes,detail,selected,lang,ready]);
-  useEffect(()=>{if(!ready||!routes)return;const parsed=new URL(routes.requestKey,location.origin);parsed.searchParams.delete('v');const key=parsed.toString();if(key!==fittedKey.current){fittedKey.current=key;if(detail?.coordinates?.length)fit(detail.coordinates);else fit();}},[routes,ready]);
+  useEffect(()=>{if(!ready||!routes||(!routes.features.length&&!detail?.coordinates?.length))return;const parsed=new URL(routes.requestKey,location.origin);parsed.searchParams.delete('v');const key=parsed.toString();if(key!==fittedKey.current){fittedKey.current=key;if(detail?.coordinates?.length)fit(detail.coordinates);else fit();}},[routes,ready]);
   useEffect(()=>{
     if(!outer.current)return;const observer=new ResizeObserver(()=>map.current?.resize());observer.observe(outer.current);return()=>observer.disconnect();
   },[]);
