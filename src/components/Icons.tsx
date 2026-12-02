@@ -11,6 +11,7 @@ export function Icon({name,size=20,style,strokeWidth=1.7}:{name:string;size?:num
     moon:<path d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>,
     sun:<path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>,
     bolt:<path d="M13 10V3L4 14h7v7l9-11h-7z"/>,
+    distance:<path d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/>,
     calendar:<path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>,
     plus:<path d="M12 5v14M5 12h14"/>,minus:<path d="M5 12h14"/>,
     fullscreen:<path d="M9 3H3v6m0-6 6 6m6-6h6v6m0-6-6 6M3 15v6h6m-6 0 6-6m12 0v6h-6m6 0-6-6"/>,

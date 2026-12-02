@@ -5,12 +5,28 @@ import { apiUrl,translator,useVisible } from '../lib';
 import { Metrics } from './Common';
 import { Icon,SportIcon } from './Icons';
 
+// Query from the browser so a remote visitor's IP is used, not the server's IP.
+let visitorLocation:Promise<[number,number]|null>|undefined;
+function locateVisitor(){
+  return visitorLocation??=fetch('https://get.geojs.io/v1/ip/geo.json',{signal:AbortSignal.timeout(5000),credentials:'omit',referrerPolicy:'no-referrer'})
+    .then(async response=>{if(!response.ok)throw Error('Location unavailable');const value=await response.json();
+      if(!['string','number'].includes(typeof value.longitude)||!['string','number'].includes(typeof value.latitude)||String(value.longitude).trim()===''||String(value.latitude).trim()==='')return null;
+      const lng=Number(value.longitude),lat=Number(value.latitude);
+      return Number.isFinite(lng)&&Number.isFinite(lat)&&Math.abs(lng)<=180&&Math.abs(lat)<=85?[lng,lat] as [number,number]:null;
+    }).catch(()=>null);
+}
+// Mapbox supplies the translated name; preserve label formatting and road references.
+function localizedLabel(value:any):any{
+  if(Array.isArray(value))return value[0]==='get'&&typeof value[1]==='string'&&/^name_/.test(value[1])?['get','name',...value.slice(2)]:value.map(localizedLabel);
+  return typeof value==='string'?value.replace(/\{name_[^}]+\}/g,'{name}'):value;
+}
 type Detail={activity:Activity;coordinates:number[][];status:string};
 type RouteFeature={type:'Feature';properties:{id:string};geometry:{type:'LineString';coordinates:number[][]}};
 type RegionRoutes={features:RouteFeature[];noGps:number;requestKey:string};
 export default function RouteMap({lang,theme,token,version,selected,onClear,region,regionName,date,distance,onClearRegion}:{lang:Language;theme:Theme;token:string;version?:number;selected:string;onClear:()=>void;region?:string;regionName?:string;date?:string;distance?:string;onClearRegion:()=>void}){
   const t=translator(lang),visibility=useVisible(),outer=useRef<HTMLElement|null>(null),container=useRef<HTMLDivElement|null>(null),map=useRef<MapboxMap|null>(null);
-  const [ready,setReady]=useState(false),[failed,setFailed]=useState(false),[fullscreen,setFullscreen]=useState(false),[zoom,setZoom]=useState(10),[attempt,setAttempt]=useState(0);
+  const [ready,setReady]=useState(false),[failed,setFailed]=useState(false),[fullscreen,setFullscreen]=useState(false),[attempt,setAttempt]=useState(0);
+  const [visitorCenter,setVisitorCenter]=useState<[number,number]|null>(null);
   const [detail,setDetail]=useState<Detail|null>(null),[detailError,setDetailError]=useState(false);
   const [group,setGroup]=useState<RegionRoutes|null>(null),[groupError,setGroupError]=useState(false);
   const groupUrl=apiUrl('routes',{region,date,distance,v:version});
@@ -20,11 +36,11 @@ export default function RouteMap({lang,theme,token,version,selected,onClear,regi
   const dataRef=useRef({features,selected,lang,theme});dataRef.current={features,selected,lang,theme};
   function paint(){
     const m=map.current;if(!m?.isStyleLoaded())return;
-    const {features:routes,lang:l,theme:mode}=dataRef.current;
+    const {features:routes,theme:mode}=dataRef.current;
     for(const layer of m.getStyle().layers||[]){
       if(layer.type==='symbol'){
         if(/poi|transit|airport|building/i.test(layer.id))m.setLayoutProperty(layer.id,'visibility','none');
-        else if(layer.layout?.['text-field'])m.setLayoutProperty(layer.id,'text-field',['coalesce',['get',l==='zh'?'name_zh-Hans':'name_en'],['get','name']]);
+        else if(layer.layout?.['text-field'])m.setLayoutProperty(layer.id,'text-field',localizedLabel(layer.layout['text-field']));
       }
       if(layer.type==='fill-extrusion'||/building/i.test(layer.id))m.setLayoutProperty(layer.id,'visibility','none');
     }
@@ -38,8 +54,19 @@ export default function RouteMap({lang,theme,token,version,selected,onClear,regi
     const m=map.current,routes=dataRef.current.features;if(!m||!routes.length)return;
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
     for(const route of routes)for(const [x,y]of route.geometry.coordinates){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
-    m.fitBounds([[minX,minY],[maxX,maxY]],{padding:{top:35,bottom:35,left:35,right:65},maxZoom:dataRef.current.selected?16:13,duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:500});
+    const options={padding:{top:35,bottom:35,left:35,right:65},maxZoom:dataRef.current.selected?16:13,duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:500};
+    const camera=m.cameraForBounds([[minX,minY],[maxX,maxY]],options);if(!camera)return;
+    if(dataRef.current.selected&&camera.zoom!==undefined)camera.zoom=Math.max(m.getMinZoom(),camera.zoom-1);
+    m.flyTo({...camera,...options});
   }
+  useEffect(()=>{
+    if(!visibility.visible||!token)return;
+    let cancelled=false;void locateVisitor().then(center=>{if(!cancelled)setVisitorCenter(center);});
+    return()=>{cancelled=true;};
+  },[visibility.visible,token]);
+  useEffect(()=>{
+    if(ready&&!selected&&!region)map.current?.jumpTo({center:visitorCenter||[0,20],zoom:visitorCenter?10:1.5});
+  },[ready,selected,region,visitorCenter]);
   useEffect(()=>{
     setGroupError(false);
     if(!region||selected||!visibility.visible||group?.requestKey===groupUrl)return;
@@ -64,20 +91,26 @@ export default function RouteMap({lang,theme,token,version,selected,onClear,regi
     import('mapbox-gl').then(async module=>{
       await import('mapbox-gl/dist/mapbox-gl.css');if(cancelled)return;
       const mb=module.default;if(!mb.supported()){setFailed(true);return;}
-      const m=new mb.Map({container:container.current!,accessToken:token,style:`mapbox://styles/mapbox/${dataRef.current.theme==='dark'?'dark':'light'}-v11`,center:[121.4,31.2],zoom:10,attributionControl:true});
-      map.current=m;m.addControl(new mb.ScaleControl({unit:'metric'}),'bottom-left');
+      const m=new mb.Map({container:container.current!,accessToken:token,style:`mapbox://styles/mapbox/${dataRef.current.theme==='dark'?'dark':'light'}-v11`,center:[0,20],zoom:1.5,attributionControl:true,language:dataRef.current.lang==='zh'?'zh-Hans':'en'});
+      map.current=m;m.addControl(new mb.NavigationControl({showCompass:false}),'top-right');m.addControl(new mb.ScaleControl({unit:'metric'}),'bottom-left');
       m.on('load',()=>{if(cancelled)return;clearTimeout(timer);setReady(true);setFailed(false);paint();});
       m.on('style.load',()=>paint());
       m.on('error',()=>setFailed(true));m.on('idle',()=>{if(m.isStyleLoaded())setFailed(false);});
-      m.on('zoom',()=>setZoom(m.getZoom()));
+
     }).catch(()=>setFailed(true));
     return()=>{cancelled=true;clearTimeout(timer);map.current?.remove();map.current=null;setReady(false);};
   },[visibility.visible,token,attempt]);
   useEffect(()=>{map.current?.setStyle(`mapbox://styles/mapbox/${theme==='dark'?'dark':'light'}-v11`);},[theme]);
-  useEffect(()=>{paint();},[features,selected,lang,ready]);
+  useEffect(()=>{
+    const m=map.current;if(!ready||!m)return;
+    m.setLanguage(lang==='zh'?'zh-Hans':'en');
+    const labels:[string,string][]=[['.mapboxgl-ctrl-zoom-in',t('zoomIn')],['.mapboxgl-ctrl-zoom-out',t('zoomOut')],['.mapboxgl-ctrl-attrib-button',lang==='zh'?'地图来源信息':'Map attribution'],['.mapboxgl-canvas',t('map')]];
+    for(const [selector,label]of labels){const element=m.getContainer().querySelector(selector);element?.setAttribute('aria-label',label);element?.setAttribute('title',label);element?.querySelector('.mapboxgl-ctrl-icon')?.setAttribute('title',label);}
+  },[lang,ready]);
+  useEffect(()=>{paint();},[features,selected,ready]);
   useEffect(()=>{if(ready)fit();},[features,ready]);
   useEffect(()=>{
-    if(!outer.current)return;const observer=new ResizeObserver(()=>map.current?.resize());observer.observe(outer.current);return()=>observer.disconnect();
+    if(!container.current)return;const observer=new ResizeObserver(()=>map.current?.resize());observer.observe(container.current);return()=>observer.disconnect();
   },[]);
   useEffect(()=>{
     if(!fullscreen)return;const old=document.body.style.overflow;document.body.style.overflow='hidden';
@@ -97,7 +130,7 @@ export default function RouteMap({lang,theme,token,version,selected,onClear,regi
     <div className="map-canvas"><div className="map-engine" ref={container}/>
       {!visibility.visible&&<div className="map-placeholder"><Icon name="map" size={42}/></div>}
       {(failed||!token)&&<div className="map-fallback"><FallbackRoutes features={features}/><span>{t('fallback')}</span><button onClick={()=>{setFailed(false);setAttempt(n=>n+1);}}>{t('retry')}</button></div>}
-      <div className="map-controls"><button title={t('zoomIn')} aria-label={t('zoomIn')} disabled={!ready||zoom>=20} onClick={()=>map.current?.zoomIn()}><Icon name="plus"/></button><button title={t('zoomOut')} aria-label={t('zoomOut')} disabled={!ready||zoom<=0} onClick={()=>map.current?.zoomOut()}><Icon name="minus"/></button><button className="fullscreen-control" title={fullscreen?t('exitFullScreen'):t('fullScreen')} aria-label={fullscreen?t('exitFullScreen'):t('fullScreen')} onClick={toggleFullscreen}><Icon name={fullscreen?'close':'fullscreen'}/></button></div>
+      <div className="map-controls mapboxgl-ctrl mapboxgl-ctrl-group"><button className={fullscreen?'mapboxgl-ctrl-shrink':'mapboxgl-ctrl-fullscreen'} title={fullscreen?t('exitFullScreen'):t('fullScreen')} aria-label={fullscreen?t('exitFullScreen'):t('fullScreen')} onClick={toggleFullscreen}><span className="mapboxgl-ctrl-icon" aria-hidden="true"/></button></div>
     </div>
     {active&&<><Metrics activity={active.activity} lang={lang} compact/>{active.coordinates.length<2?<p className="map-note">{t('noGps')}</p>:active.status!=='complete'&&<p className="map-note">{t('pendingRoute')}</p>}</>}
     {!selected&&currentGroup&&currentGroup.noGps>0&&<p className="map-note">{currentGroup.noGps} {lang==='zh'?'次活动无可用轨迹':'activities without GPS'}</p>}
