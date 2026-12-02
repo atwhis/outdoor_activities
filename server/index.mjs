@@ -3,7 +3,7 @@ import compression from 'compression';
 import { timingSafeEqual,createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { config,root,safeError } from './config.mjs';
+import { config,root,dataDir,safeError } from './config.mjs';
 import { db,getMeta,readActivities } from './db.mjs';
 import { stats,days,filterActivities,groupTracks,summaries } from './domain.mjs';
 import { geoData } from './geometry.mjs';
@@ -62,6 +62,15 @@ app.get('/api/dashboard',(req,res)=>{
     years:[...new Set(bySport.map(a=>a.year))].sort((a,b)=>b-a),heat:days(annual),month,calendar:days(monthly),monthStats:stats(monthly),regions,
     records:filtered.slice((page-1)*16,page*16).map(clean),total:filtered.length,page,pages,routeCount:stats(filtered).routes};
   if(cache.size>100)cache.clear();cache.set(key,result);send(res,result);
+});
+app.get('/api/avatar',(_req,res)=>{
+  const local=['jpg','png','webp'].map(ext=>join(dataDir,'profile-avatar.'+ext)).find(existsSync);
+  res.sendFile(local||join(root,'public','avatar.svg'));
+});
+app.get('/api/routes',(req,res)=>{
+  const q=query(req);if(!q.region)return res.status(400).json({error:'Select a region first'});
+  const list=filterActivities(snapshot(),q),mapped=list.filter(a=>a.coords.length>1);
+  send(res,{features:mapped.map(a=>({type:'Feature',properties:{id:a.id,sport:a.sport,name:a.name},geometry:{type:'LineString',coordinates:a.coords}})),noGps:list.length-mapped.length});
 });
 app.get('/api/activities/:id',(req,res)=>{
   if(!/^\d+$/.test(req.params.id))return res.status(400).json({error:'Invalid ID'});

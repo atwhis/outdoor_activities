@@ -9,7 +9,7 @@ const dictionary={
   fullHistory:['全历史','All time'],countries:['个国家','countries'],provinces:['个省级地区','provinces'],activity:['次活动','activities'],
   distance:['里程','Distance'],pace:['配速','Pace'],elevation:['爬升','Elevation'],hr:['心率','Heart rate'],moving:['时长','Moving time'],
   latest:['最近活动','Latest activity'],totalTime:['总移动时长','Total moving time'],date:['日期','Date'],name:['活动名称','Activity'],type:['运动','Sport'],
-  year:['年份','Year'],allYears:['全部年份','All years'],allDistance:['全部距离','Any distance'],previous:['上一页','Previous'],next:['下一页','Next'],
+  year:['年份','Year'],activeYears:['年','Years'],allYears:['全部年份','All years'],allDistance:['全部距离','Any distance'],previous:['上一页','Previous'],next:['下一页','Next'],
   clear:['清除筛选','Clear filters'],clearSelected:['清除选中','Clear selection'],empty:['当前筛选条件下暂无活动','No activities match these filters.'],
   noData:['尚无运动数据，请先运行历史同步','No activity data. Run the initial sync.'],loading:['正在加载','Loading'],retry:['重试','Retry'],error:['加载失败，请重试','Unable to load. Please retry.'],
   todayMonth:['本月','This month'],latestMonth:['最近活动','Latest month'],day:['日','Sun'],weekdays:['一,二,三,四,五,六,日','Mon,Tue,Wed,Thu,Fri,Sat,Sun'],

@@ -5,12 +5,12 @@ import { ApiState,Panel } from './Common';
 import { Icon,SportIcon } from './Icons';
 
 export function Profile({data,lang,onSelect}:{data:Dashboard;lang:Language;onSelect:(a:Activity)=>void}){
-  const t=translator(lang),[imageError,setImageError]=useState(false),p=data.profile;
+  const t=translator(lang),[imageError,setImageError]=useState(false),p=data.profile,years=data.years.length?Math.max(...data.years)-Math.min(...data.years)+1:0;
   return <section className="panel profile-panel"><div className="profile-person">
-    {data.athlete?.avatar&&!imageError?<img className="avatar" src={data.athlete.avatar} alt="" width="72" height="72" referrerPolicy="no-referrer" onError={()=>setImageError(true)}/>:<div className="avatar placeholder"><SportIcon sport="run" size={36}/></div>}
+    {!imageError?<img className="avatar" src="/api/avatar" alt="" width="72" height="72" onError={()=>setImageError(true)}/>:<div className="avatar placeholder"><SportIcon sport="run" size={36}/></div>}
     <div><span className="eyebrow">OUTDOOR ACTIVITIES · {t('fullHistory')}</span><h1>{data.athlete?.name||'运动足迹'}</h1><div className="profile-places"><Icon name="globe" size={16}/>{p.countries} {t('countries')}<span>·</span><Icon name="location" size={16}/>{p.provinces} {t('provinces')}</div></div>
   </div><div className="profile-total"><strong>{km(p.distance)}</strong><span>km</span></div>
-    <div className="profile-bottom"><div className="profile-stats"><div><span>{t('activity')}</span><strong>{p.count.toLocaleString()}</strong></div><div><span>{t('totalTime')}</span><strong>{duration(p.moving)}</strong></div></div>
+    <div className="profile-bottom"><div className="profile-stats"><div><span><Icon name="bolt" size={12} strokeWidth={2}/>{t('activity')}</span><strong>{p.count.toLocaleString()}</strong></div><div><span><Icon name="calendar" size={12} strokeWidth={2}/>{t('activeYears')}</span><strong>{years}</strong></div><div><span><Icon name="clock" size={12} strokeWidth={2}/>{t('totalTime')}</span><strong>{(p.moving/3600).toFixed(1)}h</strong></div></div>
       <div className="latest-activity"><span className="muted tiny">{t('latest')}</span>{data.latest?<button onClick={()=>onSelect(data.latest!)}><SportIcon sport={data.latest.sport}/><span><strong>{data.latest.name}</strong><small>{km(data.latest.distance)} km · {shortDate(data.latest.date,lang)}</small></span><Icon name="right" size={17}/></button>:<p className="muted">{t('noData')}</p>}</div>
     </div>
   </section>;
