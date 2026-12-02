@@ -1,21 +1,12 @@
-# Project dependencies
-.yarn
-.cache
-*.pyc
-node_modules
-yarn-error.log
-
-/public
-# Build directory
-/build
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+data/*
+!data/.gitkeep
+*.sqlite*
+*.db*
+*.log
+*.tsbuildinfo
 .DS_Store
-.sass-cache/
-_posts/
-_site/
-
-.mypy_cache
-
-/.vscode
-.idea
-
-config.yaml
