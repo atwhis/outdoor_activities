@@ -144,7 +144,8 @@ export async function tick(){
     const p=shanghaiParts(),last=getMeta('scheduledDay');
     if(last!==p.date){
       const full=getMeta('scheduledMonth')!==p.month;
-      await sync({reconcile:full,streamLimit:15});
+      const result=await sync({reconcile:full,streamLimit:15});
+      if(result?.busy)return;
       setMeta('scheduledDay',p.date);if(full)setMeta('scheduledMonth',p.month);
       backupDatabase({scheduled:true});
     }else{
