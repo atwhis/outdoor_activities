@@ -130,7 +130,8 @@ if(existsSync(dist)){
   app.get('/{*path}',(_req,res)=>res.set('Cache-Control','no-cache').sendFile(join(dist,'index.html')));
 }else app.get('/',(_req,res)=>res.send('Development: open http://localhost:5173 or run npm run build first.'));
 app.use((error,_req,res,_next)=>{console.error(safeError(error));res.status(400).json({error:'Request failed. Please retry.'});});
-app.listen(config.port,config.host,()=>{
+app.listen(config.port,config.host,error=>{
+  if(error){console.error('Unable to start server: '+safeError(error));process.exitCode=1;return;}
   console.log(`Outdoor Activities: http://${config.host}:${config.port}`);
   if(config.client && config.secret){void tick();setInterval(()=>void tick(),30000).unref();}
 });
