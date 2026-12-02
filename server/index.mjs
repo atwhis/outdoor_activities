@@ -30,6 +30,7 @@ function query(req){
   const q=Object.fromEntries(Object.entries(req.query).filter(([,v])=>typeof v==='string'));
   if(q.sport && !['all','run','hike','trail','ride'].includes(q.sport))throw new Error('Invalid sport');
   if(q.year && q.year!=='all'&&!/^\d{4}$/.test(q.year))throw new Error('Invalid year');
+  if(q.heatYear&&!/^\d{4}$/.test(q.heatYear))throw new Error('Invalid heatmap year');
   if(q.date&&!/^\d{4}-\d{2}-\d{2}$/.test(q.date))throw new Error('Invalid date');
   if(q.month&&!/^\d{4}-\d{2}$/.test(q.month))throw new Error('Invalid month');
   return q;
@@ -50,8 +51,8 @@ app.get('/api/status',(_req,res)=>{
 app.get('/api/dashboard',(req,res)=>{
   const q=query(req),all=snapshot(),bySport=filterActivities(all,{sport:q.sport});
   const key='dashboard:'+JSON.stringify(q);if(cache.has(key))return send(res,cache.get(key));
-  const year=q.year||String(new Date().getFullYear()),month=q.month||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}).slice(0,7);
-  const annual=filterActivities(bySport,{year});
+  const year=q.year||'all',heatYear=q.heatYear||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}).slice(0,4),month=q.month||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}).slice(0,7);
+  const annual=filterActivities(bySport,{year:heatYear});
   const monthly=bySport.filter(a=>a.date.startsWith(month));
   const filtered=filterActivities(all,{...q,year});
   const pages=Math.ceil(filtered.length/16),page=Math.max(1,Math.min(Number(q.page)||1,pages||1));
@@ -61,10 +62,6 @@ app.get('/api/dashboard',(req,res)=>{
     years:[...new Set(bySport.map(a=>a.year))].sort((a,b)=>b-a),heat:days(annual),month,calendar:days(monthly),monthStats:stats(monthly),regions,
     records:filtered.slice((page-1)*16,page*16).map(clean),total:filtered.length,page,pages,routeCount:stats(filtered).routes};
   if(cache.size>100)cache.clear();cache.set(key,result);send(res,result);
-});
-app.get('/api/routes',(req,res)=>{
-  const q=query(req),list=filterActivities(snapshot(),q);
-  send(res,{type:'FeatureCollection',features:list.filter(a=>a.coords.length>1).map(a=>({type:'Feature',properties:{id:a.id,sport:a.sport,name:a.name},geometry:{type:'LineString',coordinates:a.coords}})),count:list.filter(a=>a.coords.length>1).length,noGps:list.filter(a=>a.coords.length<2).length});
 });
 app.get('/api/activities/:id',(req,res)=>{
   if(!/^\d+$/.test(req.params.id))return res.status(400).json({error:'Invalid ID'});

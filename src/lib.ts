@@ -30,7 +30,7 @@ const dictionary={
   syncMissing:['已处理但无可用轨迹','Processed without a usable route'],
   syncInfo:['每天北京时间 00:00 主动同步最近 7 天','Syncs the latest 7 days at 00:00 Asia/Shanghai daily'],
   private:['私人数据 · 本地存储','Private data · Local storage'],public:['仅公开活动','Public activities only'],built:['运动留下的每一段路，都值得被记住。','Every path becomes part of your story.'],
-  theme:['主题','Theme'],dark:['深色','Dark'],light:['浅色','Light'],system:['跟随系统','System'],
+  theme:['主题','Theme'],dark:['深色','Dark'],light:['浅色','Light'],switchLight:['切换浅色主题','Switch to light theme'],switchDark:['切换深色主题','Switch to dark theme'],selectActivity:['选择活动后显示路线','Select an activity to view its route'],
   selected:['已选日期','Selected date'],selectedRegion:['已选地区','Selected region'],backRecords:['返回记录','Back to activities'],
   notOnPage:['当前选中活动不在本页','Selected activity is on another page'],geographyError:['请先执行 npm run geo 安装行政区边界','Run npm run geo to install geographic boundaries'],
   noRoutes:['当前范围无可用轨迹','No routes in this selection'],page:['页','page'],of:['共','of'],

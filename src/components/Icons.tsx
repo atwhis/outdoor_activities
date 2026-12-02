@@ -8,6 +8,7 @@ export function SportIcon({sport,size=20}:{sport:Sport;size?:number}){
 }
 export function Icon({name,size=20,style}:{name:string;size?:number;style?:CSSProperties}){
   const paths:Record<string,React.ReactNode>={
+    moon:<path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z"/>,
     sun:<><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></>,
     plus:<path d="M12 5v14M5 12h14"/>,minus:<path d="M5 12h14"/>,
     fullscreen:<path d="M9 3H3v6m0-6 6 6m6-6h6v6m0-6-6 6M3 15v6h6m-6 0 6-6m12 0v6h-6m6 0-6-6"/>,
