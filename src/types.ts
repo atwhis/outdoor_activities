@@ -8,11 +8,11 @@ export interface Activity {
   preview?:string;
 }
 export interface Stats {
-  count:number; distance:number; moving:number; elevation:number; pace:number|null; hr:number|null;
+  count:number; distance:number; moving:number; elapsed:number; elevation:number; pace:number|null; hr:number|null;
   farthest:number|null; fastest:number|null; average:number|null; elevationMissing:boolean;
   countries:number; provinces:number; routes:number;
 }
-export interface Daily {count:number;distance:number;moving:number;sports:Sport[]}
+export interface Daily {count:number;distance:number;moving:number;elapsed:number;sports:Sport[]}
 export interface Dashboard {
   athlete:{name:string;avatar:string}|null;profile:Stats;latest:Activity|null;years:number[];
   heat:Record<string,Daily>;calendar:Record<string,Daily>;month:string;monthStats:Stats;

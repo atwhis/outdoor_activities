@@ -63,7 +63,7 @@ export function stats(list) {
   const sum = k => list.reduce((v,a) => v + (a[k] ?? 0),0);
   const valid = list.filter(a => a.moving > 0 && a.distance > 0);
   const hr = list.filter(a => a.hr > 0);
-  return { count:list.length, distance:sum('distance'), moving:sum('moving'), elevation:sum('elevation'),
+  return { count:list.length, distance:sum('distance'), moving:sum('moving'), elapsed:sum('elapsed'), elevation:sum('elevation'),
     pace:valid.length ? valid.reduce((v,a)=>v+a.moving,0)/valid.reduce((v,a)=>v+a.distance,0)*1000 : null,
     hr:hr.length ? hr.reduce((v,a)=>v+a.hr,0)/hr.length : null,
     farthest:list.length ? Math.max(...list.map(a=>a.distance)) : null,
@@ -74,7 +74,7 @@ export function stats(list) {
 }
 export function days(list) {
   const result={};
-  for (const a of list) { const row=result[a.date] ||= { count:0, distance:0, moving:0, sports:[] }; row.count++;row.distance+=a.distance;row.moving+=a.moving||0; if (!row.sports.includes(a.sport)) row.sports.push(a.sport); }
+  for (const a of list) { const row=result[a.date] ||= { count:0, distance:0, moving:0, elapsed:0, sports:[] }; row.count++;row.distance+=a.distance;row.moving+=a.moving||0;row.elapsed+=a.elapsed||0; if (!row.sports.includes(a.sport)) row.sports.push(a.sport); }
   return result;
 }
 export function groupTracks(list) {

@@ -10,10 +10,10 @@ export function ApiState({loading,error,retry,lang}:{loading?:boolean;error?:boo
 }
 export function Metrics({activity,stats,lang,compact=false}:{activity?:Activity;stats?:Stats;lang:Language;compact?:boolean}){
   const t=translator(lang),a=activity;
-  const items:[TextKey,string,string][]=[['distance',km(a?a.distance:stats?.distance),'km'],['pace',pace(a?(a.distance>0&&a.moving?a.moving/a.distance*1000:null):stats?.pace),'/km'],['elevation',a?.elevation==null&&a?'—':Math.round(a?a.elevation!:stats?.elevation||0).toLocaleString(),'m'],['hr',a?.hr==null&&a?'—':stats?.hr==null&&!a?'—':Math.round(a?a.hr!:stats!.hr!).toString(),'bpm'],['moving',duration(a?a.moving:stats?.moving),'']];
+  const items:[TextKey,string,string][]=[['distance',km(a?a.distance:stats?.distance),'km'],['pace',pace(a?(a.distance>0&&a.moving?a.moving/a.distance*1000:null):stats?.pace),'/km'],['elevation',a?.elevation==null&&a?'—':Math.round(a?a.elevation!:stats?.elevation||0).toLocaleString(),'m'],['hr',a?.hr==null&&a?'—':stats?.hr==null&&!a?'—':Math.round(a?a.hr!:stats!.hr!).toString(),'bpm'],['elapsed',duration(a?a.elapsed:stats?.elapsed),'']];
   return <div className={`metrics ${compact?'compact':''}`}>{items.map(([key,value,unit])=><div key={key}><span>{t(key)}</span><strong>{value}<small>{unit}</small></strong></div>)}</div>;
 }
 export function SummaryMetrics({stats:s,lang}:{stats:Stats;lang:Language}){
-  const t=translator(lang);const items:[TextKey,string,string][]=[['activity',String(s.count),''],['moving',duration(s.moving),''],['averagePace',pace(s.pace),'/km'],['averageHr',s.hr==null?'—':String(Math.round(s.hr)),'bpm'],['farthest',km(s.farthest),'km'],['fastest',pace(s.fastest),'/km'],['average',km(s.average),'km'],['gain',String(Math.round(s.elevation)),'m']];
+  const t=translator(lang);const items:[TextKey,string,string][]=[['activity',String(s.count),''],['elapsed',duration(s.elapsed),''],['averagePace',pace(s.pace),'/km'],['averageHr',s.hr==null?'—':String(Math.round(s.hr)),'bpm'],['farthest',km(s.farthest),'km'],['fastest',pace(s.fastest),'/km'],['average',km(s.average),'km'],['gain',String(Math.round(s.elevation)),'m']];
   return <><dl className="summary-metrics">{items.map(([key,value,unit])=><div key={key} title={key==='averageHr'?t('hrHelp'):undefined}><dt>{t(key)}</dt><dd>{value} <small>{unit}</small></dd></div>)}</dl>{s.elevationMissing&&<p className="muted tiny">{t('missingGain')}</p>}</>;
 }
