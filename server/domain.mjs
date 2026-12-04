@@ -52,9 +52,9 @@ export function isoWeek(date) {
   const y = d.getUTCFullYear(), first = new Date(Date.UTC(y,0,1));
   return `${y}-W${String(Math.ceil((((d-first)/86400000)+1)/7)).padStart(2,'0')}`;
 }
-export function filterActivities(all, q = {}, { ignoreYear = false } = {}) {
+export function filterActivities(all, q = {}) {
   return all.filter(a => (!q.sport || q.sport === 'all' || a.sport === q.sport)
-    && (ignoreYear || !q.year || q.year === 'all' || String(a.year) === String(q.year))
+    && (!q.year || q.year === 'all' || String(a.year) === String(q.year))
     && (!q.date || a.date === q.date)
     && (!q.region || a.province === q.region || a.country === q.region)
     && (!Number(q.distance) || a.distance >= Number(q.distance)*1000));
@@ -75,7 +75,7 @@ export function stats(list) {
 }
 export function days(list) {
   const result={};
-  for (const a of list) { const row=result[a.date] ||= { count:0, distance:0, moving:0, elapsed:null, sports:[] }; row.count++;row.distance+=a.distance;row.moving+=a.moving||0;if(a.elapsed!=null)row.elapsed=(row.elapsed??0)+a.elapsed; if (!row.sports.includes(a.sport)) row.sports.push(a.sport); }
+  for (const a of list) { const row=result[a.date] ||= { count:0, distance:0, elapsed:null }; row.count++;row.distance+=a.distance;if(a.elapsed!=null)row.elapsed=(row.elapsed??0)+a.elapsed; }
   return result;
 }
 export function groupTracks(list) {

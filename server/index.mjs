@@ -30,7 +30,6 @@ function query(req){
   const q=Object.fromEntries(Object.entries(req.query).filter(([,v])=>typeof v==='string'));
   if(q.sport && !['all','run','hike','trail','ride'].includes(q.sport))throw new Error('Invalid sport');
   if(q.year && q.year!=='all'&&!/^\d{4}$/.test(q.year))throw new Error('Invalid year');
-  if(q.heatYear&&!/^\d{4}$/.test(q.heatYear))throw new Error('Invalid heatmap year');
   if(q.date&&!/^\d{4}-\d{2}-\d{2}$/.test(q.date))throw new Error('Invalid date');
   if(q.month&&!/^\d{4}-\d{2}$/.test(q.month))throw new Error('Invalid month');
   return q;
@@ -49,19 +48,17 @@ app.get('/api/status',(_req,res)=>{
     version:getMeta('version',0)});
 });
 app.get('/api/dashboard',(req,res)=>{
-  const q=query(req),all=snapshot(),bySport=filterActivities(all,{sport:q.sport});
+  const q=query(req),all=snapshot();
   const key='dashboard:'+JSON.stringify(q);if(cache.has(key))return send(res,cache.get(key));
-  const heatYear=q.heatYear||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}).slice(0,4),month=q.month||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}).slice(0,7);
-  const annual=filterActivities(bySport,{year:heatYear});
+  const bySport=filterActivities(all,{sport:q.sport});
+  const month=q.month||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}).slice(0,7);
   const monthly=bySport.filter(a=>a.date.startsWith(month));
   const filtered=filterActivities(monthly,{sport:q.sport,date:q.date});
   const pages=Math.ceil(filtered.length/16),page=Math.max(1,Math.min(Number(q.page)||1,pages||1));
-  const regions={};
-  for(const a of bySport){for(const [key,name] of [[a.province,a.provinceName],[a.country,a.countryName]]){if(key){const row=regions[key]||={name,count:0,distance:0};row.count++;row.distance+=a.distance;}}}
-  const result={athlete:getMeta('athlete'),profile:stats(bySport),latest:bySport[0]?clean(bySport[0]):null,
-    years:[...new Set(bySport.map(a=>a.year))].sort((a,b)=>b-a),heat:days(annual),month,calendar:days(monthly),monthStats:stats(monthly),regions,
-    records:filtered.slice((page-1)*16,page*16).map(clean),total:filtered.length,page,pages,routeCount:stats(filtered).routes};
-  if(cache.size>100)cache.clear();cache.set(key,result);send(res,result);
+  const result={profile:stats(bySport),
+    years:[...new Set(bySport.map(a=>a.year))].sort((a,b)=>b-a),month,calendar:days(monthly),monthStats:stats(monthly),
+    records:filtered.slice((page-1)*16,page*16).map(clean),total:filtered.length,page,pages};
+  send(res,cached(key,()=>result));
 });
 app.get('/api/avatar',(_req,res)=>{
   const local=['jpg','png','webp'].map(ext=>join(dataDir,'profile-avatar.'+ext)).find(existsSync);
@@ -80,9 +77,10 @@ app.get('/api/activities/:id',(req,res)=>{
   send(res,{activity:clean(a),coordinates:coords,streams:body?{time:body.time?.data,altitude:body.altitude?.data,heartrate:body.heartrate?.data}:null,status:flow?.status||'pending'});
 });
 function trackResult(q){
-  const list=filterActivities(snapshot(),q);
+  const all=snapshot();
   const key=`tracks:${q.sport||'all'}:${q.year||'all'}:${q.sort||'date'}`;
   return cached(key,()=>{
+    const list=filterActivities(all,q);
     const groups=groupTracks(list);if(q.sort==='distance')groups.sort((a,b)=>b.activity.distance-a.activity.distance);
     return {groups,stats:stats(list)};
   });
@@ -93,8 +91,7 @@ app.get('/api/tracks',(req,res)=>{
 });
 app.get('/api/summary',(req,res)=>{
   const q=query(req),all=snapshot(),year=q.year||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}).slice(0,4);
-  const list=filterActivities(all,{sport:q.sport});
-  const result=cached('review:'+JSON.stringify({sport:q.sport,year}),()=>review(list,year));
+  const result=cached('review:'+JSON.stringify({sport:q.sport,year}),()=>review(filterActivities(all,{sport:q.sport}),year));
   send(res,{...result,years:[...new Set(all.map(a=>a.year))].sort((a,b)=>b-a)});
 });
 app.get('/api/geo',(req,res)=>{

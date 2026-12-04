@@ -4,6 +4,7 @@ import type { Activity,Language,Theme } from '../types';
 import { apiUrl,duration,km,pace,sportLabels,translator,useVisible } from '../lib';
 import { loadMapStyle } from '../map-style';
 import { Icon } from './Icons';
+import { MapLoading } from './Common';
 
 // Query from the browser so a remote visitor's IP is used, not the server's IP.
 let visitorLocation:Promise<[number,number]|null>|undefined;
@@ -22,12 +23,13 @@ function localizedLabel(value:any):any{
 }
 type Detail={activity:Activity;coordinates:number[][];status:string};
 type RouteFeature={type:'Feature';properties:{id:string};geometry:{type:'LineString';coordinates:number[][]}};
-export default function RouteMap({lang,theme,token,version,selected,onClear,collapsible=false}:{lang:Language;theme:Theme;token:string;version?:number;selected:string;onClear:()=>void;collapsible?:boolean}){
+export default function RouteMap({lang,theme,token,version,selected,loadingConfig=false}:{lang:Language;theme:Theme;token:string;version?:number;selected:string;loadingConfig?:boolean}){
   const t=translator(lang),visibility=useVisible(),outer=useRef<HTMLElement|null>(null),container=useRef<HTMLDivElement|null>(null),map=useRef<MapboxMap|null>(null),mapTheme=useRef<Theme|null>(null);
   const [ready,setReady]=useState(false),[failed,setFailed]=useState(false),[fullscreen,setFullscreen]=useState(false),[attempt,setAttempt]=useState(0);
   const [visitorCenter,setVisitorCenter]=useState<[number,number]|null>(null);
-  const [detail,setDetail]=useState<Detail|null>(null),[detailError,setDetailError]=useState(false);
+  const [detail,setDetail]=useState<Detail|null>(null),[detailError,setDetailError]=useState(false),[detailAttempt,setDetailAttempt]=useState(0);
   const active=detail?.activity.id===selected?detail:null;
+  const loadingMap=loadingConfig||Boolean(token&&!ready&&!failed);
   const features=useMemo<RouteFeature[]>(()=>active&&active.coordinates.length>1?[{type:'Feature',properties:{id:active.activity.id},geometry:{type:'LineString',coordinates:active.coordinates}}]:[],[active,selected]);
   const dataRef=useRef({features,selected,lang,theme});dataRef.current={features,selected,lang,theme};
   function paint(){
@@ -68,12 +70,12 @@ export default function RouteMap({lang,theme,token,version,selected,onClear,coll
   useEffect(()=>{
     setDetail(null);setDetailError(false);
     if(!selected||!visibility.visible)return;
-    const controller=new AbortController();
+    const controller=new AbortController(),timer=setTimeout(()=>{setDetailError(true);controller.abort();},15000);
     fetch(apiUrl(`activities/${selected}`),{signal:controller.signal}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(value=>{
       if(controller.signal.aborted)return;setDetail(value);
-    }).catch(e=>{if(e.name!=='AbortError')setDetailError(true);});
-    return()=>controller.abort();
-  },[selected,version,attempt,visibility.visible]);
+    }).catch(e=>{if(e.name!=='AbortError')setDetailError(true);}).finally(()=>clearTimeout(timer));
+    return()=>{clearTimeout(timer);controller.abort();};
+  },[selected,version,detailAttempt,visibility.visible]);
   useEffect(()=>{
     if(!visibility.visible||!token||!container.current)return;
     let cancelled=false;const timer=setTimeout(()=>setFailed(true),10000);
@@ -88,7 +90,7 @@ export default function RouteMap({lang,theme,token,version,selected,onClear,coll
       m.on('style.load',()=>paint());
       m.on('error',()=>setFailed(true));m.on('idle',()=>{if(m.isStyleLoaded())setFailed(false);});
 
-    }).catch(()=>setFailed(true));
+    }).catch(()=>{if(!cancelled)setFailed(true);});
     return()=>{cancelled=true;clearTimeout(timer);map.current?.remove();map.current=null;setReady(false);};
   },[visibility.visible,token,attempt]);
   useEffect(()=>{
@@ -120,12 +122,12 @@ export default function RouteMap({lang,theme,token,version,selected,onClear,coll
   }
   return <section className={`panel route-panel ${fullscreen?'map-fullscreen':''}`} ref={el=>{outer.current=el;visibility.ref(el);}} id="route-map" aria-label={t('map')}>
     <div className="map-canvas"><div className="map-engine" ref={container}/>
-      {!visibility.visible&&<div className="map-placeholder"><Icon name="map" size={42}/></div>}
-      {(failed||!token)&&<div className="map-fallback"><FallbackRoutes features={features}/><span>{t('fallback')}</span><button onClick={()=>{setFailed(false);setAttempt(n=>n+1);}}>{t('retry')}</button></div>}
-      <div className="map-toolbar"><button className="icon-button" title={t('locate')} aria-label={t('locate')} disabled={!ready||!features.length||failed} onClick={fit}><Icon name="location"/></button>{collapsible&&<button onClick={onClear}>{lang==='zh'?'收起地图':'Collapse map'} <Icon name="close" size={16}/></button>}</div>
+      {loadingMap&&<div className="map-initial-loading"><MapLoading lang={lang}/></div>}
+      {!loadingConfig&&(failed||!token)&&<div className="map-fallback"><FallbackRoutes features={features}/><div className="map-basemap-status" role="status"><Icon name="map" size={16}/><span>{t(!token?'basemapMissing':features.length?'fallback':'basemapWaiting')}</span>{token&&<button onClick={()=>{setFailed(false);setAttempt(n=>n+1);}}>{t('retry')}</button>}</div></div>}
+      <div className="map-toolbar"><button className="icon-button" title={t('locate')} aria-label={t('locate')} disabled={!ready||!features.length||failed} onClick={fit}><Icon name="location"/></button></div>
       {active&&<div className="map-information" tabIndex={0} role="group" aria-label={lang==='zh'?'活动信息，可横向滚动查看':'Activity details, scroll horizontally to view'}><div className="map-activity-title">{active.activity.localStart.replace('T',' ').slice(0,16).replaceAll('-','.')} · {sportLabels[lang][active.activity.sport]}</div><div className="map-activity-values"><span><Icon name="distance"/>{km(active.activity.distance)} <small>km</small></span><span title={lang==='zh'?'移动配速':'Moving pace'}><Icon name="pace"/>{pace(active.activity.moving&&active.activity.distance?active.activity.moving/active.activity.distance*1000:null)}<small>/km</small></span><span><Icon name="clock"/>{duration(active.activity.elapsed)}</span></div></div>}
-      {selected&&!active&&<div className="map-state" role="status">{detailError?t('error'):t('loading')}{detailError&&<button onClick={()=>setAttempt(n=>n+1)}>{t('retry')}</button>}</div>}
-      {active&&active.coordinates.length<2&&<div className="map-state">{t('noGps')}</div>}
+      {selected&&!active&&(!loadingMap||detailError)&&<div className="map-state" role="status">{!detailError&&<i className="map-loading-dot" aria-hidden="true"/>}{t(detailError?'routeError':'loadingRoute')}{detailError&&<button onClick={()=>setDetailAttempt(n=>n+1)}>{t('retry')}</button>}</div>}
+      {active&&active.coordinates.length<2&&<div className="map-state" role="status">{t('noGps')}</div>}
       {active&&active.coordinates.length>1&&active.status!=='complete'&&<div className="map-pending">{t('pendingRoute')}</div>}
       <div className="map-controls mapboxgl-ctrl mapboxgl-ctrl-group"><button className={fullscreen?'mapboxgl-ctrl-shrink':'mapboxgl-ctrl-fullscreen'} title={fullscreen?t('exitFullScreen'):t('fullScreen')} aria-label={fullscreen?t('exitFullScreen'):t('fullScreen')} onClick={toggleFullscreen}><span className="mapboxgl-ctrl-icon" aria-hidden="true"/></button></div>
     </div>

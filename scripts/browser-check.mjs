@@ -108,7 +108,7 @@ if(width<600&&route.startsWith('/?'))assert(await ev("[...document.querySelector
    for(const [url,zh,en] of [['/','总览','Overview'],['/tracks','我的轨迹','My Tracks'],['/summary','运动回顾','Activity Review']]){
     await go(url);await wait("!!document.querySelector('.brand')");
     await check(`${width} ${theme} ${lang} ${url} localized brand and title`,async()=>{const brand=lang==='zh'?'户外足迹':'Outdoor Trails';assert.equal(await ev('document.title'),(lang==='zh'?zh:en)+' · '+brand);assert.equal(await ev("document.querySelector('.brand').textContent"),brand);assert.equal(await ev("document.querySelector('.main-nav a[href=\"/\"]').textContent"),lang==='zh'?'总览':'Overview');assert.equal(await ev('document.documentElement.scrollWidth>innerWidth'),false);});
-    if(url==='/'){await wait("!!document.querySelector('.profile-scene')");assert((await ev("getComputedStyle(document.querySelector('.profile-scene')).backgroundImage")).includes(theme==='light'?'park-path.png':'mountain-tent.png'));}
+    if(url==='/'){await wait("!!document.querySelector('.profile-scene')");assert((await ev("getComputedStyle(document.querySelector('.profile-scene')).backgroundImage")).includes(theme==='light'?'park-path-':'mountain-tent-'));}
    }
   }
   await click('.language-button');await check('language button updates current route title immediately',async()=>{assert.equal(await ev('document.title'),'运动回顾 · 户外足迹');assert.equal(await ev("document.querySelector('.brand').textContent"),'户外足迹');});

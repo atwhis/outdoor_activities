@@ -1,11 +1,11 @@
 import { Fragment,lazy,Suspense,useEffect,useRef,useState,type ReactNode } from 'react';
 import type { Language,Stats,ReviewData,Track,Theme,Activity } from '../types';
 import { apiUrl,duration,km,wholeKm,pace,translator,useApi } from '../lib';
-import { ApiState } from './Common';
+import { ApiState,MapLoading } from './Common';
 import { Icon } from './Icons';
 const Chart=lazy(()=>import('./Chart'));
 const RouteMap=lazy(()=>import('./RouteMap'));
-type MapProps={lang:Language;theme:Theme;token:string;version?:number};
+type MapProps={lang:Language;theme:Theme;token:string;loadingConfig?:boolean;version?:number};
 function Totals({stats:s,lang}:{stats:Stats;lang:Language}){const t=translator(lang);return <div className="track-totals">{[['bolt',s.count.toLocaleString(),t('activity')],['distance',wholeKm(s.distance)+' km',t('distance')],['clock',duration(s.elapsed),t('elapsed')]].map(([icon,value,label])=><span key={icon} title={label} aria-label={label+': '+value}><Icon name={icon} size={28}/><strong>{value}</strong></span>)}</div>;}
 export function Tracks({lang,params,selected,onSelect,mapContent}:{lang:Language;params:Record<string,unknown>;selected:string;onSelect:(id:string)=>void;mapContent:ReactNode}){
  const t=translator(lang),[items,setItems]=useState<Track[]>([]),[stats,setStats]=useState<Stats|null>(null),[total,setTotal]=useState<number|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(false),[retry,setRetry]=useState(0),[offset,setOffset]=useState(0),[columns,setColumns]=useState(5);
@@ -38,7 +38,7 @@ function MonthActivities({month,params,lang,onSelect}:{month:string;params:Recor
 function ActivityModal({selected,onClose,mapProps}:{selected:string;onClose:()=>void;mapProps:MapProps}){
  const dialog=useRef<HTMLDivElement>(null),close=useRef<HTMLButtonElement>(null);
  useEffect(()=>{const previous=document.activeElement as HTMLElement|null,overflow=document.body.style.overflow;document.body.style.overflow='hidden';close.current?.focus();const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();onClose();}if(e.key==='Tab'){const nodes=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],canvas[tabindex="0"],[tabindex="0"]')||[]).filter(n=>n.getClientRects().length);const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&(document.activeElement===first||!dialog.current?.contains(document.activeElement))){e.preventDefault();last?.focus();}else if(!e.shiftKey&&(document.activeElement===last||!dialog.current?.contains(document.activeElement))){e.preventDefault();first?.focus();}}};document.addEventListener('keydown',key,true);return()=>{document.body.style.overflow=overflow;document.removeEventListener('keydown',key,true);previous?.focus({preventScroll:true});};},[]);
- return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div ref={dialog} className="activity-modal" role="dialog" aria-modal="true" aria-label={mapProps.lang==='zh'?'活动轨迹':'Activity route'}><button className="modal-close icon-button" ref={close} onClick={onClose} aria-label={mapProps.lang==='zh'?'关闭':'Close'}><Icon name="close"/></button><Suspense fallback={<ApiState loading lang={mapProps.lang}/>}><RouteMap {...mapProps} selected={selected} onClear={onClose}/></Suspense></div></div>;
+ return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div ref={dialog} className="activity-modal" role="dialog" aria-modal="true" aria-label={mapProps.lang==='zh'?'活动轨迹':'Activity route'}><button className="modal-close icon-button" ref={close} onClick={onClose} aria-label={mapProps.lang==='zh'?'关闭':'Close'}><Icon name="close"/></button><Suspense fallback={<MapLoading lang={mapProps.lang}/>}><RouteMap {...mapProps} selected={selected}/></Suspense></div></div>;
 }
 
 export function DownloadTracks({lang,params}:{lang:Language;params:Record<string,unknown>}){

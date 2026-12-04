@@ -12,12 +12,11 @@ export interface Stats {
   farthest:number|null; fastest:number|null; average:number|null; elevationMissing:boolean;
   countries:number; provinces:number; routes:number;
 }
-export interface Daily {count:number;distance:number;moving:number;elapsed:number|null;sports:Sport[]}
+export interface Daily {count:number;distance:number;elapsed:number|null}
 export interface Dashboard {
-  athlete:{name:string;avatar:string}|null;profile:Stats;latest:Activity|null;years:number[];
-  heat:Record<string,Daily>;calendar:Record<string,Daily>;month:string;monthStats:Stats;
-  regions:Record<string,{name:string;count:number;distance:number}>;
-  records:Activity[];total:number;page:number;pages:number;routeCount:number;version:number;
+  profile:Stats;years:number[];
+  calendar:Record<string,Daily>;month:string;monthStats:Stats;
+  records:Activity[];total:number;page:number;pages:number;version:number;
 }
 export interface Track {activity:Activity & {preview:string};count:number}
 export interface ReviewPeriod extends Stats {key:string}

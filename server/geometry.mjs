@@ -3,8 +3,7 @@ import { join } from 'node:path';
 import { dataDir } from './config.mjs';
 
 const load = name => { try { return JSON.parse(readFileSync(join(dataDir, name), 'utf8')); } catch { return null; } };
-let china = load('geo-china.json'), world = load('geo-world.json');
-export function reloadGeo() { china = load('geo-china.json'); world = load('geo-world.json'); }
+const china = load('geo-china.json'), world = load('geo-world.json');
 export function geoData(scope) { return scope === 'world' ? world : china; }
 // Invert the GCJ-02 offset only when Garmin explicitly marks API coordinates as GCJ-02.
 export function wgs84([lng,lat]){
@@ -29,28 +28,6 @@ export function wgs84([lng,lat]){
     x=lng-dx;y=lat-dy;
   }
   return [x,y];
-}
-export function decodePolyline(encoded) {
-  if (!encoded || encoded.length > 2000000) return [];
-  let index = 0, lat = 0, lng = 0; const out = [];
-  function read() {
-    let shift = 0, result = 0, b;
-    do {
-      if (index >= encoded.length || shift > 30) throw new Error('Invalid polyline');
-      b = encoded.charCodeAt(index++) - 63;
-      if (b < 0 || b > 63) throw new Error('Invalid polyline');
-      result |= (b & 31) << shift; shift += 5;
-    } while (b >= 32);
-    return result & 1 ? ~(result >> 1) : result >> 1;
-  }
-  try {
-    while (index < encoded.length) {
-      lat += read(); lng += read();
-      if (Math.abs(lat) > 9000000 || Math.abs(lng) > 18000000) return [];
-      out.push([lng / 1e5, lat / 1e5]);
-    }
-  } catch { return []; }
-  return out;
 }
 export function simplify(points, max = 120) {
   if (points.length <= max) return points;
