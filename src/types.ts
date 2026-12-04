@@ -8,11 +8,11 @@ export interface Activity {
   preview?:string;
 }
 export interface Stats {
-  count:number; distance:number; moving:number; elapsed:number; elevation:number; pace:number|null; hr:number|null;
+  count:number; distance:number; moving:number; elapsed:number|null; elevation:number|null; pace:number|null; hr:number|null;
   farthest:number|null; fastest:number|null; average:number|null; elevationMissing:boolean;
   countries:number; provinces:number; routes:number;
 }
-export interface Daily {count:number;distance:number;moving:number;elapsed:number;sports:Sport[]}
+export interface Daily {count:number;distance:number;moving:number;elapsed:number|null;sports:Sport[]}
 export interface Dashboard {
   athlete:{name:string;avatar:string}|null;profile:Stats;latest:Activity|null;years:number[];
   heat:Record<string,Daily>;calendar:Record<string,Daily>;month:string;monthStats:Stats;
@@ -20,7 +20,8 @@ export interface Dashboard {
   records:Activity[];total:number;page:number;pages:number;routeCount:number;version:number;
 }
 export interface Track {activity:Activity & {preview:string};count:number}
-export interface SummaryCard extends Stats {key:string;bars:{label:string;value:number}[]}
+export interface ReviewPeriod extends Stats {key:string}
+export interface ReviewData {stats:Stats;trend:ReviewPeriod[];months:ReviewPeriod[];records:Record<'distance'|'elapsed'|'elevation',{id:string;value:number}|null>;version:number}
 export interface SyncStatus {
   lastSuccess:string|null;lastAttempt:string|null;nextRun:string;error:string|null;authRequired:boolean;provider:string;summaryComplete:boolean;excluded:number;issues:number;
   count:number;pending:number;complete:number;missing:number;version:number;

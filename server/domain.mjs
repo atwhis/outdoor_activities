@@ -62,10 +62,11 @@ export function filterActivities(all, q = {}, { ignoreYear = false } = {}) {
 export function stats(list) {
   const sum = k => list.reduce((v,a) => v + (a[k] ?? 0),0);
   const valid = list.filter(a => a.moving > 0 && a.distance > 0);
-  const hr = list.filter(a => a.hr > 0);
-  return { count:list.length, distance:sum('distance'), moving:sum('moving'), elapsed:sum('elapsed'), elevation:sum('elevation'),
+  const hr = list.filter(a => a.hr > 0 && (a.moving > 0 || a.elapsed > 0));
+  const weight = a => a.moving > 0 ? a.moving : a.elapsed;
+  return { count:list.length, distance:sum('distance'), moving:sum('moving'), elapsed:list.some(a=>a.elapsed!=null) ? sum('elapsed') : null, elevation:list.some(a=>a.elevation!=null) ? sum('elevation') : null,
     pace:valid.length ? valid.reduce((v,a)=>v+a.moving,0)/valid.reduce((v,a)=>v+a.distance,0)*1000 : null,
-    hr:hr.length ? hr.reduce((v,a)=>v+a.hr,0)/hr.length : null,
+    hr:hr.length ? hr.reduce((v,a)=>v+a.hr*weight(a),0)/hr.reduce((v,a)=>v+weight(a),0) : null,
     farthest:list.length ? Math.max(...list.map(a=>a.distance)) : null,
     fastest:valid.length ? Math.min(...valid.map(a=>a.moving/a.distance*1000)) : null,
     average:list.length ? sum('distance')/list.length : null,
@@ -74,7 +75,7 @@ export function stats(list) {
 }
 export function days(list) {
   const result={};
-  for (const a of list) { const row=result[a.date] ||= { count:0, distance:0, moving:0, elapsed:0, sports:[] }; row.count++;row.distance+=a.distance;row.moving+=a.moving||0;row.elapsed+=a.elapsed||0; if (!row.sports.includes(a.sport)) row.sports.push(a.sport); }
+  for (const a of list) { const row=result[a.date] ||= { count:0, distance:0, moving:0, elapsed:null, sports:[] }; row.count++;row.distance+=a.distance;row.moving+=a.moving||0;if(a.elapsed!=null)row.elapsed=(row.elapsed??0)+a.elapsed; if (!row.sports.includes(a.sport)) row.sports.push(a.sport); }
   return result;
 }
 export function groupTracks(list) {
@@ -93,21 +94,10 @@ export function groupTracks(list) {
   }
   return groups;
 }
-export function summaries(list, period, year) {
-  let filtered=list;
-  if(year && year!=='all') filtered=list.filter(a=>period==='week'?isoWeek(a.date).startsWith(year+'-'):String(a.year)===year);
-  const grouped=new Map();
-  for(const a of filtered) {
-    const key=period==='life'?'Life':period==='year'?a.date.slice(0,4):period==='week'?isoWeek(a.date):a.date.slice(0,7);
-    const slot=grouped.get(key)||[];slot.push(a);grouped.set(key,slot);
-  }
-  return [...grouped.entries()].sort(([a],[b])=>b.localeCompare(a)).map(([key,items])=>{
-    let labels=[];
-    if(period==='year') labels=Array.from({length:12},(_,i)=>`${key}-${String(i+1).padStart(2,'0')}`);
-    else if(period==='month') labels=Array.from({length:new Date(Number(key.slice(0,4)),Number(key.slice(5,7)),0).getDate()},(_,i)=>`${key}-${String(i+1).padStart(2,'0')}`);
-    else if(period==='week') { const d=new Date(items[0].date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));labels=Array.from({length:7},(_,i)=>new Date(d.getTime()+i*86400000).toISOString().slice(0,10)); }
-    else labels=[...new Set(items.map(a=>String(a.year)))].sort();
-    const bars=labels.map(label=>({ label:period==='year'?label.slice(5):period==='life'?label:label.slice(5), value:items.filter(a=>(period==='year'?a.date.slice(0,7):period==='life'?String(a.year):a.date)===label).reduce((v,a)=>v+a.distance/1000,0) }));
-    return { key,...stats(items), bars };
-  });
+export function review(list, year) {
+  const items=filterActivities(list,{year});
+  const keys=year==='all'?[...new Set(items.map(a=>String(a.year)))].sort():Array.from({length:12},(_,i)=>year+'-'+String(i+1).padStart(2,'0'));
+  const months=[...new Set(items.map(a=>a.date.slice(0,7)))].sort().reverse().map(key=>({key,...stats(items.filter(a=>a.date.startsWith(key)))}));
+  const record=field=>{const valid=items.filter(a=>a[field]!=null);const a=valid.reduce((best,a)=>!best||a[field]>best[field]?a:best,null);return a?{id:a.id,value:a[field]}:null;};
+  return {stats:stats(items),trend:keys.map(key=>({key,...stats(items.filter(a=>a.date.startsWith(key)))})),months,records:{distance:record('distance'),elapsed:record('elapsed'),elevation:record('elevation')}};
 }

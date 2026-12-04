@@ -1,14 +1,15 @@
-# 运动足迹 Outdoor Activities
+# 户外足迹 Outdoor Trails
 
 仅以 Garmin Connect Personal API 为数据源的个人多运动网站。支持跑步、徒步、越野跑、骑行；本地 SQLite 存储，不需要公网 IP、域名或 Webhook。
 
 ## 页面
 
-- 首页：个人概览 → 活动热力图 → 活动月历 → 足迹地图 → 路线地图 → 活动记录。月历包含当月次数、里程、移动时长。
-- 活动记录：固定每页 16 条，上一页/下一页替换内容；手机每条占整行，内部换行展示五项指标。
-- 轨迹墙：SVG 轨迹缩略图、近似路线聚合、次数、类型/年份/排序筛选、分批 60 组、全部筛选结果 SVG 图片导出。点击显示组内最近活动的实际路线。
-- 汇总：年/月/ISO 周/Life，12 个周期分批加载；Recharts 图表按需挂载。
-- 深色、浅色、跟随系统主题；中文/英文；手机横竖屏和微信浏览。地图使用 Mapbox dark-v11/light-v11，控件仅＋、－、全屏；不支持原生全屏时采用页内全屏。
+- 总览 / Overview：全历史概要（固定双语 slogan，日间公园 / 夜间帐篷）→ 月历与共用活动地图 → 当月活动记录。月历按本地日期显示每日里程，概要里程按公里向下取整且不分组，概要次数为“次 / 累计”（英文 Total activities）；切月清空日期、选择和页码；点日期筛选，再点恢复整月。月统计不随单日筛选变化。
+- 活动记录固定每页 16 条，按活动本地开始时间倒序；地图默认显示本页最新活动，点击记录切换，无 GPS 时如实显示空态。手机记录竖向拆行，分页居中。
+- 轨迹 / Tracks：类型、年份筛选；真实概要和近似分组 SVG 形状，×n 为组内活动数。初次不加载地图；选中后在当前行下面展开一张共用地图，再点或收起关闭；底部自动按 60 组续载，失败可重试。下载图标位于年份筛选之后，按当前类型和年份导出。
+- 回顾 / Review（仍为 /summary）：默认当前年与跑步，支持运动类型和年份；年度概要、一张里程趋势图、倒序月度明细、最远 / 最长时长 / 最高爬升活动纪录。全部类型不混合展示配速与心率；骑行使用均速；缺失表现指标不画成零。全部年份时按年绘图，账本保留 YYYY-MM。
+- 月度明细可展开对应真实活动，纪录和月度活动在当前页面打开地图弹层；Esc / 关闭 / 点击遮罩关闭，恢复原焦点、筛选、展开状态和滚动位置。
+- 全站明暗主题与中英文各一个切换按钮，保留本地偏好。地图含缩放、定位轨迹、全屏；无 token 或底图失败时保留真实 GPS 预览与重试，无 GPS 不伪造路线。
 
 ## 环境和启动
 
@@ -143,11 +144,11 @@ npm run backup
 - 前端：React、TypeScript、Vite，主题变量与响应式原生 CSS；无需额外组件库。Recharts、Mapbox、地图 CSS 和图像导出按需加载。
 - 后台：Node.js、Express、内置 SQLite。概要/源记录与详细流分离，WAL、唯一键、索引、事务、持久化任务、运行锁。
 - 缓存以数据版本、页面和筛选为键；数据修改时失效。首屏不携带全历史逐点 GPS 或心率数组。
-- 里程为米累加后转公里；时长为佳明 movingDuration。配速为有效总移动秒/对应总公里，不平均活动配速。心率按原项目采用有效活动平均心率的算术平均；最快配速是最快单次活动平均配速。
+- 里程为米累加后转公里；界面时长保留佳明 elapsedDuration（经过时长），不悄悄替换为移动时长。配速为有效总移动秒/对应总公里，不平均活动配速；骑行均速由同一有效移动口径换算。心率仅纳入有效心率且正时长的活动，以 movingDuration 为权重，缺失或非正时回退 elapsedDuration；这是活动平均心率的近似加权，不是逐秒心率平均。缺失时长不补零；最快配速是最快单次活动平均配速。
 - 日期依据活动本地开始日期，跨午夜归开始日期，周为 ISO 周与 ISO 周年。缺失心率/爬升显示 `—`，不伪造为 0。
 - 国家和中国省级地区按活动起点离线点落区识别；无 GPS 或边界数据不完整时归属未知。Natural Earth 110m 边界为概览精度，小岛和边界附近可能未知；可替换更精细的合法边界后重建。
 - 路线墙按运动类型、起终点各轴 0.005° 邻近阈值和 2km 距离桶近似聚合；不宣称路线完全一致。服务端空间分桶避免每次手机访问做全量两两比较。缩略图使用 Mercator 比例，不横向拉伸。
-- 不含目标、连续记录、个人最佳、日周期汇总或多数据源导入入口。
+- 年度纪录返回真实活动 ID 与数值，采用单次距离 / 经过时长 / 爬升最大值；并列时按既有最新活动顺序取首条。不含目标、连续记录或多数据源导入入口。
 
 边界数据通过 `npm run geo` 下载到本地：省级边界来自[阿里云 DataV](https://datav.aliyun.com/portal/school/atlas/area_selector)，世界边界来自 [Natural Earth](https://github.com/nvkelso/natural-earth-vector)。下载数据使用时遵循各来源条件；仓库不重新分发这些文件。底图保留 Mapbox 必需署名。
 
@@ -163,10 +164,20 @@ docker compose exec app npm run sync -- --full
 
 ## 项目说明
 
-本实现以已确认的 [V1.2 需求文档](docs/requirements-v1.2.docx) 为页面功能基线；本次仅替换为佳明数据源，需求文档未改动。样式参考 [running_page](https://github.com/yihong0618/running_page)，主体独立实现，使用新代码替换仓库原有项目。
+本实现以已确认的 [V1.2 需求文档](docs/requirements-v1.2.docx) 为页面功能基线；页面以 [2026-12-04 设计定稿](docs/design-handoff/design-spec.md) 为准；需求文档未改动。早期样式参考 [running_page](https://github.com/yihong0618/running_page)，主体独立实现，使用新代码替换仓库原有项目。
 
-按本次交付要求不编写或运行测试；`npm run build` 只做 TypeScript 编译和生产打包。性能门槛和真机兼容性仍属于待验收目标，不把构建成功等同于功能验收通过。
+初次改造按要求未运行测试；后续修复已按用户新要求补做测试。运行 `node --test scripts/review.test.mjs` 检查数据口径与本地 API（需后台运行），在 Windows Chrome 环境运行 `node scripts/browser-check.mjs` 检查页面交互、多尺寸主题语言组合并将截图保存在本地 `output/design-check/`（含私人活动信息，已忽略 Git）。`npm run build` 只做 TypeScript 无输出编译和生产打包，不写入旧的 tsbuildinfo 缓存。性能门槛和真机兼容性仍属于待验收目标，不把构建成功等同于功能验收通过。
 
 ## English quick start
 
 Node.js 22.11+, `npm ci`, copy `.env.example` to `.env`, configure your Garmin Personal API key (international region by default) and Mapbox public token, then run `npm run geo`, `npm run sync -- --full --all`, `npm run build`, `npm start`. Open http://localhost:3001. All credentials, SQLite files, tokens and personal exports remain local and are ignored by Git. No public webhook endpoint is required. Only Activity resources are read. Original FIT/TCX/GPX files supply GPS and detailed heart-rate samples. Expired API keys must be renewed in Garmin Connect.
+
+后台源码变更后需重启 `npm start` 进程；只刷新浏览器不会更新正在运行的 Node 接口。回顾页会对旧版接口响应给出重启与重试提示。
+
+前端不再每分钟轮询或自动清空页面；后台同步调度不变，新数据在用户重新载入页面时读取。页尾只显示上次成功同步时间。重新从其他页面进入轨迹时，筛选和地图选择恢复初始状态。月度明细的均值只对单一运动类型展示；全部运动时提示先选类型。图表只画里程，悬停显示该期次数、总里程、总时长。手机活动记录与月度明细在每条记录内保留可见字段标题。亮色地图使用矿物白与灰绿配色，暗色地图保持原样。
+
+地图活动信息统一为单行（时间、运动类型、里程、移动配速、时长）；窄屏完整内容超宽时在信息栏内横向滑动，保留可读字号和全部真实字段。亮色 Mapbox 样式在创建地图或切换主题前完成配色，缓存已处理样式；不在地图加载后再染色，暗色默认样式不变。
+
+手机活动记录采用“完整时间 → 图标与活动名 → 五列带标题指标”的布局。地图活动信息使用运动类型名称，署名直接显示完整文字，不显示紧凑信息切换入口。
+
+品牌默认中文“户外足迹”、英文“Outdoor Trails”；导航“总览 / Overview”，浏览器标题跟随页面与语言切换。SITE_NAME 保留自定义中文名（旧默认“运动足迹”自动迁移），可选 SITE_NAME_EN 自定义英文名。亮色背景采用已确认的低视角灰绿公园跑道 A 图，暗色背景仍为无人山间帐篷。

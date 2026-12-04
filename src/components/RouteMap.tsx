@@ -1,9 +1,9 @@
 import { useEffect,useMemo,useRef,useState } from 'react';
 import type { Map as MapboxMap } from 'mapbox-gl';
 import type { Activity,Language,Theme } from '../types';
-import { apiUrl,translator,useVisible } from '../lib';
-import { Metrics } from './Common';
-import { Icon,SportIcon } from './Icons';
+import { apiUrl,duration,km,pace,sportLabels,translator,useVisible } from '../lib';
+import { loadMapStyle } from '../map-style';
+import { Icon } from './Icons';
 
 // Query from the browser so a remote visitor's IP is used, not the server's IP.
 let visitorLocation:Promise<[number,number]|null>|undefined;
@@ -22,20 +22,18 @@ function localizedLabel(value:any):any{
 }
 type Detail={activity:Activity;coordinates:number[][];status:string};
 type RouteFeature={type:'Feature';properties:{id:string};geometry:{type:'LineString';coordinates:number[][]}};
-type RegionRoutes={features:RouteFeature[];noGps:number;requestKey:string};
-export default function RouteMap({lang,theme,token,version,selected,onClear,region,regionName,date,distance,onClearRegion}:{lang:Language;theme:Theme;token:string;version?:number;selected:string;onClear:()=>void;region?:string;regionName?:string;date?:string;distance?:string;onClearRegion:()=>void}){
-  const t=translator(lang),visibility=useVisible(),outer=useRef<HTMLElement|null>(null),container=useRef<HTMLDivElement|null>(null),map=useRef<MapboxMap|null>(null);
+export default function RouteMap({lang,theme,token,version,selected,onClear,collapsible=false}:{lang:Language;theme:Theme;token:string;version?:number;selected:string;onClear:()=>void;collapsible?:boolean}){
+  const t=translator(lang),visibility=useVisible(),outer=useRef<HTMLElement|null>(null),container=useRef<HTMLDivElement|null>(null),map=useRef<MapboxMap|null>(null),mapTheme=useRef<Theme|null>(null);
   const [ready,setReady]=useState(false),[failed,setFailed]=useState(false),[fullscreen,setFullscreen]=useState(false),[attempt,setAttempt]=useState(0);
   const [visitorCenter,setVisitorCenter]=useState<[number,number]|null>(null);
   const [detail,setDetail]=useState<Detail|null>(null),[detailError,setDetailError]=useState(false);
-  const [group,setGroup]=useState<RegionRoutes|null>(null),[groupError,setGroupError]=useState(false);
-  const groupUrl=apiUrl('routes',{region,date,distance,v:version});
   const active=detail?.activity.id===selected?detail:null;
-  const currentGroup=region&&group?.requestKey===groupUrl?group:null;
-  const features=useMemo<RouteFeature[]>(()=>active&&active.coordinates.length>1?[{type:'Feature',properties:{id:active.activity.id},geometry:{type:'LineString',coordinates:active.coordinates}}]:!selected&&currentGroup?currentGroup.features:[],[active,selected,currentGroup]);
+  const features=useMemo<RouteFeature[]>(()=>active&&active.coordinates.length>1?[{type:'Feature',properties:{id:active.activity.id},geometry:{type:'LineString',coordinates:active.coordinates}}]:[],[active,selected]);
   const dataRef=useRef({features,selected,lang,theme});dataRef.current={features,selected,lang,theme};
   function paint(){
-    const m=map.current;if(!m?.isStyleLoaded())return;
+    const m=map.current;if(!m)return;
+    // A style can be installed while its tiles are still loading; retry instead of losing the route update.
+    if(!m.isStyleLoaded()){m.once('idle',paint);return;}
     const {features:routes,theme:mode}=dataRef.current;
     for(const layer of m.getStyle().layers||[]){
       if(layer.type==='symbol'){
@@ -46,7 +44,7 @@ export default function RouteMap({lang,theme,token,version,selected,onClear,regi
     }
     const data:any={type:'FeatureCollection',features:routes};
     if(m.getSource('selected'))(m.getSource('selected') as any).setData(data);else m.addSource('selected',{type:'geojson',data});
-    const color=mode==='light'?'#0c4a6e':'#ceff00';
+    const color=mode==='light'?'#2E5148':'#F0AB87';
     if(!m.getLayer('selected-line'))m.addLayer({id:'selected-line',type:'line',source:'selected',paint:{'line-color':color,'line-width':dataRef.current.selected?3.5:2},layout:{'line-cap':'round','line-join':'round'}});
     else{m.setPaintProperty('selected-line','line-color',color);m.setPaintProperty('selected-line','line-width',dataRef.current.selected?3.5:2);}
   }
@@ -54,7 +52,7 @@ export default function RouteMap({lang,theme,token,version,selected,onClear,regi
     const m=map.current,routes=dataRef.current.features;if(!m||!routes.length)return;
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
     for(const route of routes)for(const [x,y]of route.geometry.coordinates){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
-    const options={padding:{top:35,bottom:35,left:35,right:65},maxZoom:dataRef.current.selected?16:13,duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:500};
+    const options={padding:{top:35,bottom:85,left:30,right:75},maxZoom:dataRef.current.selected?16:13,duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:500};
     const camera=m.cameraForBounds([[minX,minY],[maxX,maxY]],options);if(!camera)return;
     if(dataRef.current.selected&&camera.zoom!==undefined)camera.zoom=Math.max(m.getMinZoom(),camera.zoom-1);
     m.flyTo({...camera,...options});
@@ -65,17 +63,8 @@ export default function RouteMap({lang,theme,token,version,selected,onClear,regi
     return()=>{cancelled=true;};
   },[visibility.visible,token]);
   useEffect(()=>{
-    if(ready&&!selected&&!region)map.current?.jumpTo({center:visitorCenter||[0,20],zoom:visitorCenter?10:1.5});
-  },[ready,selected,region,visitorCenter]);
-  useEffect(()=>{
-    setGroupError(false);
-    if(!region||selected||!visibility.visible||group?.requestKey===groupUrl)return;
-    const controller=new AbortController();
-    fetch(groupUrl,{signal:controller.signal}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(value=>{
-      if(!controller.signal.aborted)setGroup({...value,requestKey:groupUrl});
-    }).catch(e=>{if(e.name!=='AbortError')setGroupError(true);});
-    return()=>controller.abort();
-  },[groupUrl,region,selected,attempt,visibility.visible]);
+    if(ready&&!selected)map.current?.jumpTo({center:visitorCenter||[0,20],zoom:visitorCenter?10:1.5});
+  },[ready,selected,visitorCenter]);
   useEffect(()=>{
     setDetail(null);setDetailError(false);
     if(!selected||!visibility.visible)return;
@@ -91,8 +80,10 @@ export default function RouteMap({lang,theme,token,version,selected,onClear,regi
     import('mapbox-gl').then(async module=>{
       await import('mapbox-gl/dist/mapbox-gl.css');if(cancelled)return;
       const mb=module.default;if(!mb.supported()){setFailed(true);return;}
-      const m=new mb.Map({container:container.current!,accessToken:token,style:`mapbox://styles/mapbox/${dataRef.current.theme==='dark'?'dark':'light'}-v11`,center:[0,20],zoom:1.5,attributionControl:true,language:dataRef.current.lang==='zh'?'zh-Hans':'en'});
-      map.current=m;m.addControl(new mb.NavigationControl({showCompass:false}),'top-right');m.addControl(new mb.ScaleControl({unit:'metric'}),'bottom-left');
+      const initialTheme=dataRef.current.theme,style=await loadMapStyle(token,initialTheme);if(cancelled)return;
+      mapTheme.current=initialTheme;
+      const m=new mb.Map({container:container.current!,accessToken:token,style,center:[0,20],zoom:1.5,attributionControl:false,language:dataRef.current.lang==='zh'?'zh-Hans':'en'});
+      map.current=m;m.addControl(new mb.NavigationControl({showCompass:false}),'top-right');m.addControl(new mb.AttributionControl({compact:false}),'bottom-right');
       m.on('load',()=>{if(cancelled)return;clearTimeout(timer);setReady(true);setFailed(false);paint();});
       m.on('style.load',()=>paint());
       m.on('error',()=>setFailed(true));m.on('idle',()=>{if(m.isStyleLoaded())setFailed(false);});
@@ -100,7 +91,11 @@ export default function RouteMap({lang,theme,token,version,selected,onClear,regi
     }).catch(()=>setFailed(true));
     return()=>{cancelled=true;clearTimeout(timer);map.current?.remove();map.current=null;setReady(false);};
   },[visibility.visible,token,attempt]);
-  useEffect(()=>{map.current?.setStyle(`mapbox://styles/mapbox/${theme==='dark'?'dark':'light'}-v11`);},[theme]);
+  useEffect(()=>{
+    const m=map.current;if(!m||mapTheme.current===theme)return;
+    let cancelled=false;loadMapStyle(token,theme).then(style=>{if(cancelled||map.current!==m)return;mapTheme.current=theme;m.setStyle(style);}).catch(()=>{if(!cancelled)setFailed(true);});
+    return()=>{cancelled=true;};
+  },[theme,ready,token]);
   useEffect(()=>{
     const m=map.current;if(!ready||!m)return;
     m.setLanguage(lang==='zh'?'zh-Hans':'en');
@@ -110,7 +105,7 @@ export default function RouteMap({lang,theme,token,version,selected,onClear,regi
   useEffect(()=>{paint();},[features,selected,ready]);
   useEffect(()=>{if(ready)fit();},[features,ready]);
   useEffect(()=>{
-    if(!container.current)return;const observer=new ResizeObserver(()=>map.current?.resize());observer.observe(container.current);return()=>observer.disconnect();
+    if(!container.current)return;const observer=new ResizeObserver(()=>{map.current?.resize();fit();});observer.observe(container.current);return()=>observer.disconnect();
   },[]);
   useEffect(()=>{
     if(!fullscreen)return;const old=document.body.style.overflow;document.body.style.overflow='hidden';
@@ -124,17 +119,17 @@ export default function RouteMap({lang,theme,token,version,selected,onClear,regi
     setTimeout(()=>{map.current?.resize();fit();},60);
   }
   return <section className={`panel route-panel ${fullscreen?'map-fullscreen':''}`} ref={el=>{outer.current=el;visibility.ref(el);}} id="route-map" aria-label={t('map')}>
-    <div className="panel-heading"><div><h2>{t('map')}</h2><p className="muted tiny">{selected?(active?`${features.length} ${t('route')}`:detailError?t('error'):t('loading')):region?(currentGroup?`${features.length} ${t('route')}`:groupError?t('error'):t('loading')):t('selectActivity')}</p></div><button className="quiet" title={lang==='zh'?'将当前显示的全部轨迹放入视野':'Fit all displayed routes'} disabled={!ready||!features.length} onClick={()=>fit()}><Icon name="location"/>{t('locate')}</button></div>
-    {region&&<div className="map-region"><Icon name="location" size={16}/><span>{t('selectedRegion')}:</span><strong>{regionName||region}</strong><button className="text-button" onClick={onClearRegion}>{t('clear')} <Icon name="close" size={14}/></button></div>}
-    {selected&&<div className="selected-route"><div><SportIcon sport={active?.activity.sport||'run'}/><strong>{active?.activity.name||(detailError?t('error'):t('loading'))}</strong></div><button className="text-button" onClick={onClear}>{t('clearSelected')}</button></div>}
     <div className="map-canvas"><div className="map-engine" ref={container}/>
       {!visibility.visible&&<div className="map-placeholder"><Icon name="map" size={42}/></div>}
       {(failed||!token)&&<div className="map-fallback"><FallbackRoutes features={features}/><span>{t('fallback')}</span><button onClick={()=>{setFailed(false);setAttempt(n=>n+1);}}>{t('retry')}</button></div>}
+      <div className="map-toolbar"><button className="icon-button" title={t('locate')} aria-label={t('locate')} disabled={!ready||!features.length||failed} onClick={fit}><Icon name="location"/></button>{collapsible&&<button onClick={onClear}>{lang==='zh'?'收起地图':'Collapse map'} <Icon name="close" size={16}/></button>}</div>
+      {active&&<div className="map-information" tabIndex={0} role="group" aria-label={lang==='zh'?'活动信息，可横向滚动查看':'Activity details, scroll horizontally to view'}><div className="map-activity-title">{active.activity.localStart.replace('T',' ').slice(0,16).replaceAll('-','.')} · {sportLabels[lang][active.activity.sport]}</div><div className="map-activity-values"><span><Icon name="distance"/>{km(active.activity.distance)} <small>km</small></span><span title={lang==='zh'?'移动配速':'Moving pace'}><Icon name="pace"/>{pace(active.activity.moving&&active.activity.distance?active.activity.moving/active.activity.distance*1000:null)}<small>/km</small></span><span><Icon name="clock"/>{duration(active.activity.elapsed)}</span></div></div>}
+      {selected&&!active&&<div className="map-state" role="status">{detailError?t('error'):t('loading')}{detailError&&<button onClick={()=>setAttempt(n=>n+1)}>{t('retry')}</button>}</div>}
+      {active&&active.coordinates.length<2&&<div className="map-state">{t('noGps')}</div>}
+      {active&&active.coordinates.length>1&&active.status!=='complete'&&<div className="map-pending">{t('pendingRoute')}</div>}
       <div className="map-controls mapboxgl-ctrl mapboxgl-ctrl-group"><button className={fullscreen?'mapboxgl-ctrl-shrink':'mapboxgl-ctrl-fullscreen'} title={fullscreen?t('exitFullScreen'):t('fullScreen')} aria-label={fullscreen?t('exitFullScreen'):t('fullScreen')} onClick={toggleFullscreen}><span className="mapboxgl-ctrl-icon" aria-hidden="true"/></button></div>
     </div>
-    {active&&<><Metrics activity={active.activity} lang={lang} compact/>{active.coordinates.length<2?<p className="map-note">{t('noGps')}</p>:active.status!=='complete'&&<p className="map-note">{t('pendingRoute')}</p>}</>}
-    {!selected&&currentGroup&&currentGroup.noGps>0&&<p className="map-note">{currentGroup.noGps} {lang==='zh'?'次活动无可用轨迹':'activities without GPS'}</p>}
-    {(detailError||groupError)&&<p className="map-note" role="status">{t('error')} <button onClick={()=>setAttempt(n=>n+1)}>{t('retry')}</button></p>}
+
   </section>;
 }
 function FallbackRoutes({features}:{features:RouteFeature[]}){

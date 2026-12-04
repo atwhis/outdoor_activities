@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { config,root,dataDir,safeError } from './config.mjs';
 import { db,getMeta,readActivities } from './db.mjs';
-import { stats,days,filterActivities,groupTracks,summaries } from './domain.mjs';
+import { stats,days,filterActivities,groupTracks,review } from './domain.mjs';
 import { geoData } from './geometry.mjs';
 import { tick,shanghaiParts } from './sync.mjs';
 
@@ -38,7 +38,7 @@ function query(req){
 const clean=a=>{const {coords,preview,first,last,athleteId,...rest}=a;return rest;};
 const send=(res,data)=>res.json({...data,version:cachedVersion});
 function cached(key,fn){if(!cache.has(key)){if(cache.size>100)cache.clear();cache.set(key,fn());}return cache.get(key);}
-app.get('/api/config',(_req,res)=>res.json({name:config.name,mapboxToken:config.mapbox,accessMode:config.public?'public':'private',provider:'garmin'}));
+app.get('/api/config',(_req,res)=>res.json({name:config.name,nameEn:config.nameEn,mapboxToken:config.mapbox,accessMode:config.public?'public':'private',provider:'garmin'}));
 app.get('/api/status',(_req,res)=>{
   const p=shanghaiParts(),next=new Date(p.date+'T00:00:00+08:00');next.setTime(next.getTime()+86400000);
   res.json({lastSuccess:getMeta('lastSuccess'),lastFull:getMeta('lastFull'),lastAttempt:getMeta('lastAttempt'),nextRun:next.toISOString(),provider:'garmin',summaryComplete:getMeta('initialComplete',false),error:getMeta('lastError')||getMeta('lastFileError'),authRequired:getMeta('authRequired',false),
@@ -51,10 +51,10 @@ app.get('/api/status',(_req,res)=>{
 app.get('/api/dashboard',(req,res)=>{
   const q=query(req),all=snapshot(),bySport=filterActivities(all,{sport:q.sport});
   const key='dashboard:'+JSON.stringify(q);if(cache.has(key))return send(res,cache.get(key));
-  const year=q.year||'all',heatYear=q.heatYear||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}).slice(0,4),month=q.month||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}).slice(0,7);
+  const heatYear=q.heatYear||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}).slice(0,4),month=q.month||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}).slice(0,7);
   const annual=filterActivities(bySport,{year:heatYear});
   const monthly=bySport.filter(a=>a.date.startsWith(month));
-  const filtered=filterActivities(all,{...q,year});
+  const filtered=filterActivities(monthly,{sport:q.sport,date:q.date});
   const pages=Math.ceil(filtered.length/16),page=Math.max(1,Math.min(Number(q.page)||1,pages||1));
   const regions={};
   for(const a of bySport){for(const [key,name] of [[a.province,a.provinceName],[a.country,a.countryName]]){if(key){const row=regions[key]||={name,count:0,distance:0};row.count++;row.distance+=a.distance;}}}
@@ -92,11 +92,10 @@ app.get('/api/tracks',(req,res)=>{
   send(res,{stats:r.stats,total:r.groups.length,groups:r.groups.slice(offset,offset+60).map(g=>({count:g.count,activity:{...clean(g.activity),preview:g.activity.preview}}))});
 });
 app.get('/api/summary',(req,res)=>{
-  const q=query(req),period=['year','month','week','life'].includes(q.period)?q.period:'month';
-  const list=filterActivities(snapshot(),{sport:q.sport});
-  const cards=cached(`summary:${q.sport||'all'}:${q.year||'all'}:${period}`,()=>summaries(list,period,q.year));
-  const offset=Math.max(0,Number(q.offset)||0);
-  send(res,{total:cards.length,cards:cards.slice(offset,offset+12),years:[...new Set(list.map(a=>a.year))].sort((a,b)=>b-a)});
+  const q=query(req),all=snapshot(),year=q.year||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}).slice(0,4);
+  const list=filterActivities(all,{sport:q.sport});
+  const result=cached('review:'+JSON.stringify({sport:q.sport,year}),()=>review(list,year));
+  send(res,{...result,years:[...new Set(all.map(a=>a.year))].sort((a,b)=>b-a)});
 });
 app.get('/api/geo',(req,res)=>{
   const value=geoData(req.query.scope==='world'?'world':'china');
@@ -109,12 +108,12 @@ app.get('/api/export/tracks',(req,res)=>{
   const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
   const lines=groups.map((g,i)=>`<g transform="translate(${i%columns*160},${Math.floor(i/columns)*134+64})"><title>${esc(g.activity.name)}</title><polyline points="${g.activity.preview}" fill="none" stroke="${({run:'#f97316',hike:'#22c55e',trail:'#eab308',ride:'#38bdf8'})[g.activity.sport]}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="80" y="125" text-anchor="middle" fill="${dark?'#ededed':'#1f2328'}" font-size="12">×${g.count}</text></g>`).join('');
   res.set('Content-Type','image/svg+xml');res.set('Content-Disposition','attachment; filename="outdoor-tracks.svg"');
-  res.send(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${dark?'#171717':'#ffffff'}"/><text x="24" y="36" fill="${dark?'#ededed':'#1f2328'}" font-size="20">Outdoor Activities · ${esc(q.sport||'all')} · ${esc(q.year||'all')} · ${groups.length} groups</text>${lines}</svg>`);
+  res.send(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${dark?'#171717':'#ffffff'}"/><text x="24" y="36" fill="${dark?'#ededed':'#1f2328'}" font-size="20">Outdoor Trails · ${esc(q.sport||'all')} · ${esc(q.year||'all')} · ${groups.length} groups</text>${lines}</svg>`);
 });
 app.use('/api',(_req,res)=>res.status(404).json({error:'Not found'}));
 const dist=join(root,'dist');
 if(existsSync(dist)){
-  app.use(express.static(dist,{maxAge:'1h',setHeaders:(res,path)=>{if(path.includes('/assets/'))res.set('Cache-Control','public,max-age=31536000,immutable');}}));
+  app.use(express.static(dist,{maxAge:'1h',setHeaders:(res,path)=>{if(path.endsWith('.html'))res.set('Cache-Control','no-cache');else if(path.includes('/assets/'))res.set('Cache-Control','public,max-age=31536000,immutable');}}));
   app.get('/{*path}',(_req,res)=>res.set('Cache-Control','no-cache').sendFile(join(dist,'index.html')));
 }else app.get('/',(_req,res)=>res.send('Development: open http://localhost:5173 or run npm run build first.'));
 app.use((error,_req,res,_next)=>{console.error(safeError(error));res.status(400).json({error:'Request failed. Please retry.'});});

@@ -13,7 +13,7 @@ if (process.env.HTTPS_PROXY || process.env.HTTP_PROXY || process.env.https_proxy
 }
 export const config = {
   port: Number(process.env.PORT || 3001), host: process.env.HOST || '127.0.0.1',
-  name: process.env.SITE_NAME || '运动足迹', public: process.env.ACCESS_MODE === 'public',
+  name: !process.env.SITE_NAME||process.env.SITE_NAME==='运动足迹'?'户外足迹':process.env.SITE_NAME, nameEn:process.env.SITE_NAME_EN||'Outdoor Trails', public: process.env.ACCESS_MODE === 'public',
   mapbox: process.env.MAPBOX_TOKEN || '', garminKey: process.env.GARMIN_PERSONAL_API_KEY || '',
   garminBase: process.env.GARMIN_API_BASE_URL || 'https://personal.connectapi.garmin.com',
   requestInterval: Math.max(500,Number(process.env.GARMIN_REQUEST_INTERVAL_MS)||1000),

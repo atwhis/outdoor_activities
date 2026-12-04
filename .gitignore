@@ -10,3 +10,5 @@ data.zip
 *.log
 *.tsbuildinfo
 .DS_Store
+output/design-check/
+.taste-skill/

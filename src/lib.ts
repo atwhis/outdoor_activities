@@ -1,13 +1,12 @@
 import { useEffect,useState } from 'react';
 import type { Language,Sport } from './types';
 
-export const colors:Record<string,string>={run:'#f97316',hike:'#22c55e',trail:'#eab308',ride:'#38bdf8'};
 export const sportLabels:Record<Language,Record<Sport,string>>={zh:{all:'全部运动',run:'跑步',hike:'徒步',trail:'越野跑',ride:'骑行'},en:{all:'All sports',run:'Run',hike:'Hike',trail:'Trail run',ride:'Ride'}};
 const dictionary={
-  home:['首页','Home'],tracks:['轨迹墙','Tracks'],summary:['汇总','Summary'],sport:['运动类型','Sport'],
+  home:['总览','Overview'],tracks:['轨迹','Tracks'],summary:['回顾','Review'],tracksTitle:['我的轨迹','My Tracks'],reviewTitle:['运动回顾','Activity Review'],sport:['运动类型','Sport'],
   heat:['活动热力图','Activity heatmap'],calendar:['活动月历','Activity calendar'],footprint:['足迹地图','Visited places'],map:['路线地图','Route map'],records:['活动记录','Activities'],
   fullHistory:['全历史','All time'],countries:['个国家','countries'],provinces:['个省级地区','provinces'],activity:['次活动','activities'],
-  distance:['里程','Distance'],pace:['配速','Pace'],elevation:['爬升','Elevation'],hr:['心率','Heart rate'],elapsed:['时长','DURATION'],
+  activityCount:['活动次数','Activities'],totalDistance:['总里程','Total distance'],totalDuration:['总时长','Total duration'],monthlyDetails:['月度明细','Monthly details'],chooseSportForAverages:['请选择单一运动类型查看平均配速和平均心率。','Select one sport to view average pace and average heart rate.'],distance:['里程','Distance'],pace:['配速','Pace'],elevation:['爬升','Elevation'],hr:['心率','Heart rate'],elapsed:['时长','Duration'],
   latest:['最近活动','Latest activity'],totalTime:['总活动时长','Total elapsed time'],date:['日期','Date'],name:['活动名称','Activity'],type:['运动','Sport'],
   year:['年份','Year'],activeYears:['年','Years'],allYears:['全部年份','All years'],allDistance:['全部距离','Any distance'],previous:['上一页','Previous'],next:['下一页','Next'],
   clear:['清除筛选','Clear filters'],clearSelected:['清除选中','Clear selection'],empty:['当前筛选条件下暂无活动','No activities match these filters.'],
@@ -20,7 +19,7 @@ const dictionary={
   byStart:['按活动起点统计','Based on activity start points'],china:['中国省级地区','China provinces'],world:['国家概览','Countries'],
   yearPeriod:['年','Year'],monthPeriod:['月','Month'],weekPeriod:['周','Week'],lifePeriod:['全部历程','Life'],
   farthest:['最远距离','Longest activity'],fastest:['最快配速','Fastest activity pace'],average:['平均距离','Average distance'],averageHr:['平均心率','Average heart rate'],averagePace:['平均配速','Average pace'],
-  gain:['累计爬升','Total elevation gain'],missingGain:['部分记录缺少爬升','Some elevation data is missing'],hrHelp:['有效活动平均心率的算术平均','Arithmetic mean of available activity averages'],
+  gain:['累计爬升','Total elevation gain'],missingGain:['部分记录缺少爬升','Some elevation data is missing'],hrHelp:['按有效移动时长（缺失时用经过时长）加权的活动平均心率，非逐秒平均','Activity HR weighted by moving time, falling back to elapsed time; not a sample-level average'],
   loadMore:['加载更多','Load more'],export:['导出全部轨迹图','Export all tracks'],exporting:['正在导出','Exporting'],sortDate:['按日期排序','Newest first'],sortDistance:['按距离排序','Longest first'],
   trackNote:['近似路线分组，选中后展示组内最近一次活动','Approximate route groups. Selection shows the latest activity.'],
   group:['个轨迹组','route groups'],periods:['个周期','periods'],recentRepresentative:['当前展示组内最近一次','Showing the latest in this group'],
@@ -38,9 +37,9 @@ const dictionary={
 export type TextKey=keyof typeof dictionary;
 export const translator=(lang:Language)=>(key:TextKey)=>dictionary[key][lang==='zh'?0:1];
 export const km=(m:number|null|undefined)=>m==null?'—':(m/1000).toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:2});
+export const wholeKm=(m:number|null|undefined)=>m==null?'—':String(Math.floor(m/1000));
 export const pace=(seconds:number|null|undefined)=>{if(seconds==null||!Number.isFinite(seconds)||seconds<=0)return '—';const s=Math.round(seconds);return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;};
-export const duration=(seconds:number|null|undefined)=>{if(seconds==null)return '—';const m=Math.floor(seconds/60),h=Math.floor(m/60);return `${h}h ${String(m%60).padStart(2,'0')}m`;};
-export const shortDate=(date:string,lang:Language)=>new Intl.DateTimeFormat(lang==='zh'?'zh-CN':'en-GB',{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(date.slice(0,10)+'T00:00:00Z'));
+export const duration=(seconds:number|null|undefined)=>{if(seconds==null)return '—';const s=Math.round(seconds),m=Math.floor(s/60),h=Math.floor(m/60);return h?`${h}h${String(m%60).padStart(2,'0')}m`:`${m}m${String(s%60).padStart(2,'0')}s`;};
 export const monthNow=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date()).slice(0,7);
 export function apiUrl(path:string,params:Record<string,unknown>={}){
   const q=new URLSearchParams();for(const [key,value] of Object.entries(params))if(value!==null&&value!==undefined&&value!=='')q.set(key,String(value));
@@ -49,11 +48,10 @@ export function apiUrl(path:string,params:Record<string,unknown>={}){
 export function useApi<T>(url:string){
   const [data,setData]=useState<T|null>(null),[error,setError]=useState(false),[loading,setLoading]=useState(true),[counter,setCounter]=useState(0);
   useEffect(()=>{
-    const c=new AbortController();setLoading(true);setError(false);
-    fetch(url,{signal:c.signal}).then(r=>{if(!r.ok)throw new Error('API');return r.json();}).then(value=>{setData(value);setLoading(false);}).catch(e=>{if(e.name!=='AbortError'){setError(true);setLoading(false);}});
+    const c=new AbortController();setLoading(true);setError(false);setData(null);
+    fetch(url,{signal:c.signal}).then(r=>{if(!r.ok)throw new Error('API');return r.json();}).then(value=>{if(c.signal.aborted)return;setData(value);setLoading(false);}).catch(e=>{if(e.name!=='AbortError'){setError(true);setLoading(false);}});
     return()=>c.abort();
   },[url,counter]);
-  useEffect(()=>{const refresh=()=>setCounter(n=>n+1);window.addEventListener('oa-refresh',refresh);return()=>window.removeEventListener('oa-refresh',refresh);},[]);
   return {data,error,loading,retry:()=>setCounter(n=>n+1)};
 }
 export function useVisible(rootMargin='250px'){

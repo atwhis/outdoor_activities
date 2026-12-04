@@ -10,7 +10,7 @@
     "dev": "concurrently -k \"npm:server:dev\" \"npm:client:dev\"",
     "server:dev": "node --experimental-sqlite --watch server/index.mjs",
     "client:dev": "vite --host 0.0.0.0",
-    "build": "tsc -b && vite build",
+    "build": "tsc --noEmit && vite build",
     "start": "node --experimental-sqlite server/index.mjs",
     "sync": "node --experimental-sqlite server/cli.mjs",
     "geo": "node server/geo-setup.mjs",
